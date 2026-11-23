@@ -1,0 +1,30 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://moneylens.bergman.house/schema/get-security-prices-response.json",
+    "title": "GetSecurityPricesResponse",
+    "type": "object",
+    "properties": {
+        "security_id": { "type": "string", "description": "Security ID string" },
+        "ticker": { "type": "string", "description": "Ticker symbol" },
+        "name": { "type": "string", "description": "Security name" },
+        "base_currency": { "type": "string", "description": "Base currency code" },
+        "prices": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/price_point" }
+        }
+    },
+    "required": ["security_id", "name", "base_currency", "prices"],
+    "$defs": {
+        "price_point": {
+            "type": "object",
+            "properties": {
+                "date": { "type": "string", "description": "ISO date (YYYY-MM-DD)" },
+                "price": { "type": "number", "description": "Closing price per share in base currency" },
+                "high": { "type": "number", "description": "Daily high price per share, if recorded" },
+                "low": { "type": "number", "description": "Daily low price per share, if recorded" },
+                "volume": { "type": "integer", "description": "Daily trading volume, if recorded" }
+            },
+            "required": ["date", "price"]
+        }
+    }
+}

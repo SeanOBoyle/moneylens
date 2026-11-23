@@ -13,7 +13,7 @@
     "$defs": {
         "account": {
             "title": "Account",
-            "description": "A Moneydance account (bank, credit card, investment, etc.)",
+            "description": "A Moneydance account (bank, credit card, investment, etc.) with optional balances and metadata",
             "type": "object",
             "properties": {
                 "id": { "type": "string", "description": "UUID" },
@@ -22,14 +22,70 @@
                 "type": { "$ref": "#/$defs/account_type" },
                 "currency_code": {
                     "type": "string",
-                    "description": "ISO 4217 code or ticker"
+                    "description": "ISO 4217 code or security ID"
                 },
                 "decimal_places": {
                     "type": "integer",
                     "description": "Number of decimal places for this account's currency or security"
                 },
                 "parent_id": { "type": "string", "description": "Parent account UUID" },
-                "inactive": { "type": "boolean" }
+                "inactive": { "type": "boolean" },
+                "hidden": {
+                    "type": "boolean",
+                    "description": "Whether the account is hidden on the home page"
+                },
+                "balance": {
+                    "type": "number",
+                    "description": "Account balance in native currency/security units (decimal)"
+                },
+                "balance_base": {
+                    "type": "number",
+                    "description": "Account balance converted to the book's base currency (decimal)"
+                },
+                "total_balance": {
+                    "type": "number",
+                    "description": "Recursive balance including sub-accounts in native currency (decimal)"
+                },
+                "total_balance_base": {
+                    "type": "number",
+                    "description": "Recursive balance including sub-accounts in the book's base currency (decimal)"
+                },
+                "base_currency_code": {
+                    "type": "string",
+                    "description": "ISO 4217 code of the book's base currency"
+                },
+                "as_of_date": {
+                    "type": "string",
+                    "description": "ISO date (YYYY-MM-DD) the balances were computed as of"
+                },
+                "cleared_only": {
+                    "type": "boolean",
+                    "description": "Whether only cleared transactions were included in balances"
+                },
+                "ticker": {
+                    "type": "string",
+                    "description": "Security ticker symbol, if applicable"
+                },
+                "account_number": {
+                    "type": "string",
+                    "description": "Bank, credit card, or investment account number, if set"
+                },
+                "notes": {
+                    "type": "string",
+                    "description": "Account description or notes, if set"
+                },
+                "interest_rate": {
+                    "type": "number",
+                    "description": "Interest rate for loan/asset accounts, if non-zero"
+                },
+                "shares": {
+                    "type": "integer",
+                    "description": "Raw integer share quantity for security accounts (scaled by decimal_places)"
+                },
+                "data_quality": {
+                    "type": "string",
+                    "description": "Optional warning if historical balance was unavailable for as_of_date"
+                }
             },
             "required": [
                 "id",

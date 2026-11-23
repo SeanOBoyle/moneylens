@@ -2,3 +2,5 @@
 /bazel-moneylens
 /bazel-out
 /bazel-testlogs
+/.tools
+/dist

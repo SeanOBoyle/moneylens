@@ -13,7 +13,11 @@ private const val URI = "moneylens:hello"
 class Main : FeatureModule() {
     private val mcpServer =
         McpServer(
-            MoneydanceAccountRepository { context.currentAccountBook },
+            MoneydanceAccountRepository(
+                accountBookSupplier = { context?.currentAccountBook },
+                moneydanceVersionSupplier = { context?.version },
+                moneydanceBuildSupplier = { context?.build?.toString() ?: "unknown" },
+            ),
         )
 
     /**

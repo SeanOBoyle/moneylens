@@ -2,12 +2,20 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "https://moneylens.bergman.house/schema/get-transactions-request.json",
     "title": "Get Transactions Request",
-    "description": "Arguments for retrieving transactions for an account",
+    "description": "Arguments for retrieving transactions for an account or across all accounts",
     "type": "object",
     "properties": {
         "account_id": {
             "type": "string",
-            "description": "Account UUID"
+            "description": "Optional account UUID. Omit to query transactions across all accounts."
+        },
+        "include_subaccounts": {
+            "type": "boolean",
+            "description": "When account_id is provided, whether to also include transactions from descendant sub-accounts. Defaults to false."
+        },
+        "category_id": {
+            "type": "string",
+            "description": "Optional category or contra-account UUID filter."
         },
         "min_date": {
             "type": "string",
@@ -21,12 +29,16 @@
         },
         "description": {
             "type": "string",
-            "description": "Case-insensitive substring match on transaction description"
+            "description": "Case-insensitive substring match on transaction description/payee."
         },
         "is_unconfirmed": {
             "type": "boolean",
-            "description": "If specified, filter transactions by unconfirmed status (true for unconfirmed only, false for confirmed only)"
+            "description": "If specified, filter transactions by unconfirmed status (true for unconfirmed only, false for confirmed only)."
+        },
+        "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Maximum number of transactions to return (defaults to 5000 when querying across all accounts)."
         }
-    },
-    "required": ["account_id"]
+    }
 }

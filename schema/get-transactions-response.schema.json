@@ -16,12 +16,17 @@
             "description": "A financial transaction (ParentTxn in Moneydance)",
             "type": "object",
             "properties": {
+                "id": { "type": "string", "description": "Transaction UUID" },
                 "date": { "type": "string", "format": "date" },
                 "tax_date": { "type": "string", "format": "date" },
                 "description": { "type": "string" },
                 "account_id": {
                     "type": "string",
                     "description": "Primary account UUID"
+                },
+                "account_name": {
+                    "type": "string",
+                    "description": "Full hierarchical name of the primary account"
                 },
                 "amount": { "type": "integer", "description": "Net amount in cents" },
                 "status": { "$ref": "#/$defs/status" },
@@ -83,6 +88,7 @@
             "type": "object",
             "properties": {
                 "category_id": { "type": "string" },
+                "category_name": { "type": "string" },
                 "amount": { "type": "integer", "description": "Amount in cents" },
                 "memo": { "type": "string" },
                 "tags": { "type": "array", "items": { "type": "string" } }

@@ -1,0 +1,15 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://moneylens.bergman.house/schema/ping-response.json",
+    "title": "PingResponse",
+    "type": "object",
+    "properties": {
+        "status": { "type": "string", "description": "Server health status" },
+        "moneydance_version": { "type": "string", "description": "Moneydance version string" },
+        "moneydance_build": { "type": "string", "description": "Moneydance build number" },
+        "data_file": { "type": "string", "description": "Name of the currently open Moneydance data file" },
+        "base_currency": { "type": "string", "description": "Base currency code of the open book" },
+        "server_version": { "type": "string", "description": "Money Lens MCP server version" }
+    },
+    "required": ["status", "moneydance_build", "data_file", "server_version"]
+}

@@ -3,11 +3,18 @@ package com.moneydance.modules.features.moneylens
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.PropertyNamingStrategies
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import com.moneydance.modules.features.moneylens.resources.MoneydanceResources
 import com.moneydance.modules.features.moneylens.tools.CreateTransactionsTool
+import com.moneydance.modules.features.moneylens.tools.GetCurrenciesTool
+import com.moneydance.modules.features.moneylens.tools.GetInvestmentsTool
+import com.moneydance.modules.features.moneylens.tools.GetNetWorthTool
+import com.moneydance.modules.features.moneylens.tools.GetSecurityPerformanceTool
+import com.moneydance.modules.features.moneylens.tools.GetSecurityPricesTool
 import com.moneydance.modules.features.moneylens.tools.GetTransactionsTool
 import com.moneydance.modules.features.moneylens.tools.HelloTool
 import com.moneydance.modules.features.moneylens.tools.ListAccountsTool
 import com.moneydance.modules.features.moneylens.tools.ListCategoriesTool
+import com.moneydance.modules.features.moneylens.tools.PingTool
 import io.modelcontextprotocol.json.jackson2.JacksonMcpJsonMapper
 import io.modelcontextprotocol.json.schema.jackson2.DefaultJsonSchemaValidator
 import io.modelcontextprotocol.server.McpSyncServer
@@ -45,29 +52,44 @@ class McpServer(
                 .mcpEndpoint("/mcp")
                 .build()
 
+        val pingTool = PingTool(accountRepository, jsonObjectMapper, SERVER_VERSION).spec
         val listAccountsTool = ListAccountsTool(accountRepository, jsonObjectMapper).spec
         val listCategoriesTool = ListCategoriesTool(accountRepository, jsonObjectMapper).spec
         val getTransactionsTool = GetTransactionsTool(accountRepository, jsonObjectMapper).spec
         val createTransactionsTool = CreateTransactionsTool(accountRepository, jsonObjectMapper).spec
+        val getNetWorthTool = GetNetWorthTool(accountRepository, jsonObjectMapper).spec
+        val getCurrenciesTool = GetCurrenciesTool(accountRepository, jsonObjectMapper).spec
+        val getInvestmentsTool = GetInvestmentsTool(accountRepository, jsonObjectMapper).spec
+        val getSecurityPricesTool = GetSecurityPricesTool(accountRepository, jsonObjectMapper).spec
+        val getSecurityPerformanceTool = GetSecurityPerformanceTool(accountRepository, jsonObjectMapper).spec
+        val resources = MoneydanceResources(accountRepository, jsonObjectMapper).specifications
 
         mcpSyncServer =
             McpServerFactory
                 .sync(transportProvider)
-                .serverInfo("moneylens", "0.1.0")
+                .serverInfo("moneylens", SERVER_VERSION)
                 .capabilities(
                     McpSchema.ServerCapabilities
                         .builder()
                         .tools(true)
+                        .resources(false, false)
                         .build(),
                 ).jsonMapper(JacksonMcpJsonMapper(jsonObjectMapper))
                 .jsonSchemaValidator(DefaultJsonSchemaValidator(jsonObjectMapper))
                 .tools(
                     HelloTool.specification,
+                    pingTool,
                     listAccountsTool,
                     listCategoriesTool,
                     getTransactionsTool,
                     createTransactionsTool,
-                ).build()
+                    getNetWorthTool,
+                    getCurrenciesTool,
+                    getInvestmentsTool,
+                    getSecurityPricesTool,
+                    getSecurityPerformanceTool,
+                ).resources(resources)
+                .build()
 
         val flushingServlet = PreambleFlushingMcpServlet(transportProvider)
         jettyServer =
@@ -101,6 +123,10 @@ class McpServer(
         jettyServer?.destroy()
         mcpSyncServer = null
         jettyServer = null
+    }
+
+    companion object {
+        const val SERVER_VERSION = "0.2.0"
     }
 }
 

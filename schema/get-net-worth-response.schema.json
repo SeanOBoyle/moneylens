@@ -1,0 +1,24 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://moneylens.bergman.house/schema/get-net-worth-response.json",
+    "title": "GetNetWorthResponse",
+    "type": "object",
+    "properties": {
+        "date": { "type": "string", "description": "ISO date (YYYY-MM-DD) or 'current'" },
+        "net_worth": { "type": "number", "description": "Aggregate net worth in base currency (decimal)" },
+        "net_worth_formatted": { "type": "string", "description": "Formatted net worth string in base currency" },
+        "currency": { "type": "string", "description": "Base currency code (e.g. USD)" },
+        "balance_type": { "type": "string", "enum": ["current", "normal"] },
+        "ignore_net_worth_flags": { "type": "boolean" },
+        "exclude_children_of_excluded_parents": { "type": "boolean" }
+    },
+    "required": [
+        "date",
+        "net_worth",
+        "net_worth_formatted",
+        "currency",
+        "balance_type",
+        "ignore_net_worth_flags",
+        "exclude_children_of_excluded_parents"
+    ]
+}

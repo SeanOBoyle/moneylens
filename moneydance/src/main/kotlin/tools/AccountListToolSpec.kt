@@ -3,6 +3,7 @@ package com.moneydance.modules.features.moneylens.tools
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.moneydance.modules.features.moneylens.AccountFilter
 import com.moneydance.modules.features.moneylens.AccountModel
+import com.moneydance.modules.features.moneylens.toMoneydanceDateInt
 import io.modelcontextprotocol.server.McpServerFeatures.SyncToolSpecification
 import io.modelcontextprotocol.spec.McpSchema
 
@@ -30,6 +31,7 @@ internal fun accountListSpec(
                 .build(),
         ).callHandler { _, request ->
             val args = request.arguments()
+            val asOfDate = args?.get("as_of_date") as? String
             val filter =
                 AccountFilter(
                     types =
@@ -39,6 +41,11 @@ internal fun accountListSpec(
                     name = args?.get("name") as? String,
                     id = args?.get("id") as? String,
                     limit = (args?.get("limit") as? Number)?.toInt(),
+                    asOfDateInt = asOfDate?.toMoneydanceDateInt(),
+                    clearedOnly = (args?.get("cleared_only") as? Boolean) ?: false,
+                    includeInactive = (args?.get("include_inactive") as? Boolean) ?: true,
+                    includeHidden = (args?.get("include_hidden") as? Boolean) ?: true,
+                    includeBalances = (args?.get("include_balances") as? Boolean) ?: true,
                 )
 
             val results = listFn(filter)

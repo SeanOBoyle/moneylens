@@ -12,8 +12,9 @@ class ListAccountsTool(
         accountListSpec(
             toolName = "list_accounts",
             description =
-                "Lists all accounts (bank, credit card, etc.) in the open " +
-                    "Moneydance file.",
+                "Lists accounts (bank, credit card, investment, loan, asset, liability, security) " +
+                    "in the open Moneydance file, including current or historical balances, " +
+                    "status, and account metadata (ticker, account number, notes, interest rate).",
             requestSchemaFile = "list-accounts-request.schema.json",
             responseSchemaFile = "list-accounts-response.schema.json",
             responseKey = "accounts",

@@ -4,13 +4,23 @@ import com.infinitekind.moneydance.model.AbstractTxn
 import com.infinitekind.moneydance.model.Account
 import com.infinitekind.moneydance.model.Account.AccountType
 import com.infinitekind.moneydance.model.AccountBook
+import com.infinitekind.moneydance.model.AccountUtil
+import com.infinitekind.moneydance.model.CurrencyType
+import com.infinitekind.moneydance.model.CurrencyUtil
+import com.infinitekind.moneydance.model.DateRange
 import com.infinitekind.moneydance.model.InvestFields
 import com.infinitekind.moneydance.model.InvestTxnType
+import com.infinitekind.moneydance.model.InvestUtil
 import com.infinitekind.moneydance.model.ParentTxn
 import com.infinitekind.moneydance.model.SplitTxn
+import com.infinitekind.moneydance.model.TotalAmount
+import com.infinitekind.moneydance.model.TxnUtil
+import java.util.Locale
 
 class MoneydanceAccountRepository(
     private val accountBookSupplier: () -> AccountBook?,
+    private val moneydanceVersionSupplier: () -> String? = { null },
+    private val moneydanceBuildSupplier: () -> String = { "unknown" },
 ) : AccountRepository {
     private val accountTypeFromString: Map<String, AccountType> =
         mapOf(
@@ -42,21 +52,42 @@ class MoneydanceAccountRepository(
             AccountType.INCOME,
         )
 
-    override fun listAccounts(filter: AccountFilter): List<AccountModel> = listByFilter(filter, accountTypes)
+    override fun ping(serverVersion: String): PingModel {
+        val book = accountBookSupplier()
+        return PingModel(
+            status = "pong",
+            moneydanceVersion = runCatching { moneydanceVersionSupplier() }.getOrNull(),
+            moneydanceBuild = runCatching { moneydanceBuildSupplier() }.getOrDefault("unknown"),
+            dataFile = book?.name ?: "none",
+            baseCurrency = book?.currencies?.baseType?.idString,
+            serverVersion = serverVersion,
+        )
+    }
 
-    override fun listCategories(filter: AccountFilter): List<AccountModel> = listByFilter(filter, categoryTypes)
+    override fun listAccounts(filter: AccountFilter): List<AccountModel> =
+        listByFilter(filter, accountTypes, populateBalanceAndMetadata = filter.includeBalances)
+
+    override fun listCategories(filter: AccountFilter): List<AccountModel> =
+        listByFilter(filter, categoryTypes, populateBalanceAndMetadata = false)
 
     private fun listByFilter(
         filter: AccountFilter,
         allowed: Set<AccountType>,
+        populateBalanceAndMetadata: Boolean,
     ): List<AccountModel> {
         val book = accountBookSupplier() ?: return emptyList()
         val typeFilter = filter.types?.mapNotNull { accountTypeFromString[it] }?.toSet()
         val allAccounts = collectAccounts(book.rootAccount, allowed)
+        val base = book.currencies.baseType
+        val today = todayDateInt()
+        val effectiveDate = filter.asOfDateInt ?: today
+        val useLiveBalance = filter.asOfDateInt == null && !filter.clearedOnly
 
         return allAccounts
             .asSequence()
             .filter { account ->
+                if (!filter.includeInactive && account.accountIsInactive) return@filter false
+                if (!filter.includeHidden && account.hideOnHomePage) return@filter false
                 if (typeFilter != null && account.accountType !in typeFilter) return@filter false
                 if (filter.id != null && account.uuid != filter.id) return@filter false
                 if (filter.name != null && !account.accountName.contains(filter.name, ignoreCase = true)) {
@@ -64,24 +95,137 @@ class MoneydanceAccountRepository(
                 }
                 true
             }.map { account ->
-                AccountModel(
-                    id = account.uuid,
-                    name = account.accountName,
-                    fullName = account.fullAccountName,
-                    type = accountTypeString(account.accountType),
-                    currencyCode = account.currencyType.idString,
-                    decimalPlaces = account.currencyType.decimalPlaces,
-                    parentId =
-                        if (account.parentAccount != null && account.parentAccount.accountType != AccountType.ROOT) {
-                            account.parentAccount.uuid
-                        } else {
-                            null
-                        },
-                    inactive = account.accountIsInactive,
+                toAccountModel(
+                    book = book,
+                    account = account,
+                    base = base,
+                    effectiveDate = effectiveDate,
+                    useLiveBalance = useLiveBalance,
+                    clearedOnly = filter.clearedOnly,
+                    populateBalanceAndMetadata = populateBalanceAndMetadata,
                 )
             }.let { seq ->
                 if (filter.limit != null) seq.take(filter.limit) else seq
             }.toList()
+    }
+
+    private fun toAccountModel(
+        book: AccountBook,
+        account: Account,
+        base: CurrencyType,
+        effectiveDate: Int,
+        useLiveBalance: Boolean,
+        clearedOnly: Boolean,
+        populateBalanceAndMetadata: Boolean,
+    ): AccountModel {
+        val parentId =
+            if (account.parentAccount != null && account.parentAccount.accountType != AccountType.ROOT) {
+                account.parentAccount.uuid
+            } else {
+                null
+            }
+
+        if (!populateBalanceAndMetadata) {
+            return AccountModel(
+                id = account.uuid,
+                name = account.accountName,
+                fullName = account.fullAccountName,
+                type = accountTypeString(account.accountType),
+                currencyCode = account.currencyType.idString,
+                decimalPlaces = account.currencyType.decimalPlaces,
+                parentId = parentId,
+                inactive = account.accountIsInactive,
+            )
+        }
+
+        val curr = account.currencyType
+        val rawBalance: Long
+        var dataQuality: String? = null
+        if (useLiveBalance) {
+            rawBalance = account.balance
+        } else {
+            val historical = AccountUtil.getBalanceAsOfDate(book, account, effectiveDate, clearedOnly)
+            if (historical == Long.MIN_VALUE) {
+                rawBalance = 0L
+                dataQuality = "warning: balance unavailable for this date"
+            } else {
+                rawBalance = historical
+            }
+        }
+
+        val balanceBaseRaw = CurrencyUtil.convertValue(rawBalance, curr, base, effectiveDate)
+        val recursiveBalanceBaseRaw =
+            calculateRecursiveBalanceBase(book, account, effectiveDate, useLiveBalance, clearedOnly, base)
+        val recursiveBalanceRaw = CurrencyUtil.convertValue(recursiveBalanceBaseRaw, base, curr, effectiveDate)
+
+        val ticker = curr.tickerSymbol?.trim()?.ifEmpty { null }
+        val notes = account.accountDescription?.trim()?.ifEmpty { null }
+        var interestRate: Double? = null
+        val accountNumber =
+            when (account.accountType) {
+                AccountType.BANK -> account.bankAccountNumber
+                AccountType.INVESTMENT -> account.investAccountNumber
+                AccountType.CREDIT_CARD -> account.cardNumber
+                AccountType.LOAN, AccountType.ASSET -> {
+                    val rate = account.interestRate
+                    if (rate != 0.0 && rate.isFinite()) interestRate = rate
+                    null
+                }
+                else -> null
+            }?.trim()?.ifEmpty { null }
+
+        return AccountModel(
+            id = account.uuid,
+            name = account.accountName,
+            fullName = account.fullAccountName,
+            type = accountTypeString(account.accountType),
+            currencyCode = curr.idString,
+            decimalPlaces = curr.decimalPlaces,
+            parentId = parentId,
+            inactive = account.accountIsInactive,
+            hidden = account.hideOnHomePage,
+            balance = curr.getDoubleValue(rawBalance),
+            balanceBase = base.getDoubleValue(balanceBaseRaw),
+            totalBalance = curr.getDoubleValue(recursiveBalanceRaw),
+            totalBalanceBase = base.getDoubleValue(recursiveBalanceBaseRaw),
+            baseCurrencyCode = base.idString,
+            asOfDate = effectiveDate.toIsoDateString(),
+            clearedOnly = clearedOnly,
+            ticker = ticker,
+            accountNumber = accountNumber,
+            notes = notes,
+            interestRate = interestRate,
+            shares = if (account.accountType == AccountType.SECURITY) rawBalance else null,
+            dataQuality = dataQuality,
+        )
+    }
+
+    private fun getSafeBalance(
+        book: AccountBook,
+        account: Account,
+        dateInt: Int,
+        useLiveBalance: Boolean,
+        clearedOnly: Boolean,
+    ): Long {
+        if (useLiveBalance) return account.balance
+        val b = AccountUtil.getBalanceAsOfDate(book, account, dateInt, clearedOnly)
+        return if (b == Long.MIN_VALUE) 0L else b
+    }
+
+    private fun calculateRecursiveBalanceBase(
+        book: AccountBook,
+        root: Account,
+        dateInt: Int,
+        useLiveBalance: Boolean,
+        clearedOnly: Boolean,
+        base: CurrencyType,
+    ): Long {
+        val balance = getSafeBalance(book, root, dateInt, useLiveBalance, clearedOnly)
+        var totalBase = CurrencyUtil.convertValue(balance, root.currencyType, base, dateInt)
+        for (sub in root.subAccounts) {
+            totalBase += calculateRecursiveBalanceBase(book, sub, dateInt, useLiveBalance, clearedOnly, base)
+        }
+        return totalBase
     }
 
     private fun collectAccounts(
@@ -100,35 +244,86 @@ class MoneydanceAccountRepository(
     }
 
     override fun getTransactions(
-        accountId: String,
+        accountId: String?,
         afterDateInt: Int,
         beforeDateInt: Int?,
         description: String?,
         isUnconfirmed: Boolean?,
+        categoryId: String?,
+        includeSubaccounts: Boolean,
+        limit: Int?,
     ): List<TransactionModel> {
         val book = accountBookSupplier() ?: return emptyList()
-        val account = findAccountByUuid(book.rootAccount, accountId) ?: return emptyList()
 
-        return book.transactionSet
-            .getTransactionsForAccount(account)
-            .filterIsInstance<ParentTxn>()
-            .filter { it.dateInt >= afterDateInt && (beforeDateInt == null || it.dateInt <= beforeDateInt) }
-            .let { txns ->
-                if (description != null) {
-                    txns.filter { it.description.contains(description, ignoreCase = true) }
+        val parentTxns: Sequence<ParentTxn> =
+            if (accountId != null) {
+                val account = book.getAccountByUUID(accountId) ?: findAccountByUuid(book.rootAccount, accountId)
+                    ?: return emptyList()
+                if (includeSubaccounts) {
+                    val allowedIds = collectDescendantUuids(account)
+                    val endDate = beforeDateInt ?: 99991231
+                    val search = TxnUtil.getSearch(DateRange(afterDateInt, endDate))
+                    book.transactionSet
+                        .getTransactions(search)
+                        .asSequence()
+                        .filterIsInstance<ParentTxn>()
+                        .filter { it.account.uuid in allowedIds }
                 } else {
-                    txns
+                    book.transactionSet
+                        .getTransactionsForAccount(account)
+                        .asSequence()
+                        .filterIsInstance<ParentTxn>()
                 }
-            }.let { txns ->
-                if (isUnconfirmed != null) {
-                    txns.filter { txn ->
-                        val unconfirmed = txn.isNew || (0 until txn.splitCount).any { txn.getSplit(it).isNew }
-                        unconfirmed == isUnconfirmed
+            } else {
+                val endDate = beforeDateInt ?: 99991231
+                val search = TxnUtil.getSearch(DateRange(afterDateInt, endDate))
+                book.transactionSet
+                    .getTransactions(search)
+                    .asSequence()
+                    .filterIsInstance<ParentTxn>()
+            }
+
+        val filtered =
+            parentTxns
+                .filter { it.dateInt >= afterDateInt && (beforeDateInt == null || it.dateInt <= beforeDateInt) }
+                .let { txns ->
+                    if (description != null) {
+                        txns.filter { it.description.contains(description, ignoreCase = true) }
+                    } else {
+                        txns
                     }
-                } else {
-                    txns
+                }.let { txns ->
+                    if (categoryId != null) {
+                        txns.filter { txn ->
+                            txn.account.uuid == categoryId ||
+                                (0 until txn.splitCount).any { txn.getSplit(it).account.uuid == categoryId }
+                        }
+                    } else {
+                        txns
+                    }
+                }.let { txns ->
+                    if (isUnconfirmed != null) {
+                        txns.filter { txn ->
+                            val unconfirmed = txn.isNew || (0 until txn.splitCount).any { txn.getSplit(it).isNew }
+                            unconfirmed == isUnconfirmed
+                        }
+                    } else {
+                        txns
+                    }
                 }
-            }.map(::toTransactionModel)
+
+        val effectiveLimit = limit ?: if (accountId == null) DEFAULT_CROSS_ACCOUNT_TXN_LIMIT else null
+        val ordered =
+            if (accountId == null || effectiveLimit != null) {
+                filtered.sortedByDescending { it.dateInt }
+            } else {
+                filtered
+            }
+
+        return ordered
+            .let { seq -> if (effectiveLimit != null) seq.take(effectiveLimit) else seq }
+            .map(::toTransactionModel)
+            .toList()
     }
 
     override fun createTransactions(transactions: List<TransactionModel>) {
@@ -246,6 +441,467 @@ class MoneydanceAccountRepository(
         }
     }
 
+    override fun getNetWorth(
+        asOfDateInt: Int?,
+        balanceType: String,
+        ignoreNetWorthFlags: Boolean,
+        excludeChildrenOfExcludedParents: Boolean,
+    ): NetWorthModel {
+        val book = accountBookSupplier() ?: error("No Moneydance data file is currently open")
+        val base = book.currencies.baseType
+        val normalizedBalanceType = if (balanceType.equals("normal", ignoreCase = true)) "normal" else "current"
+        val mdBalanceType =
+            if (normalizedBalanceType == "normal") Account.BalanceType.NORMAL else Account.BalanceType.CURRENT
+
+        val totalMinorUnits =
+            calculateNetWorthViaEngine(
+                book = book,
+                base = base,
+                asOfDateInt = asOfDateInt,
+                balanceType = mdBalanceType,
+                ignoreNetWorthFlags = ignoreNetWorthFlags,
+                excludeChildrenOfExcludedParents = excludeChildrenOfExcludedParents,
+            ) ?: calculateNetWorthFallback(
+                book = book,
+                base = base,
+                asOfDateInt = asOfDateInt,
+                balanceType = mdBalanceType,
+                ignoreNetWorthFlags = ignoreNetWorthFlags,
+                excludeChildrenOfExcludedParents = excludeChildrenOfExcludedParents,
+            )
+
+        val netWorthDecimal = base.getDoubleValue(totalMinorUnits)
+        val formatted = String.format(Locale.US, "%.${base.decimalPlaces}f", netWorthDecimal)
+
+        return NetWorthModel(
+            date = asOfDateInt?.toIsoDateString() ?: "current",
+            netWorth = netWorthDecimal,
+            netWorthFormatted = formatted,
+            currency = base.idString,
+            balanceType = normalizedBalanceType,
+            ignoreNetWorthFlags = ignoreNetWorthFlags,
+            excludeChildrenOfExcludedParents = excludeChildrenOfExcludedParents,
+        )
+    }
+
+    /**
+     * Uses Moneydance 2024+'s built-in NetWorthCalculator via reflection so compilation stays
+     * compatible with moneydance-devkit-5.1 while matching Moneydance's exact desktop calculation.
+     */
+    private fun calculateNetWorthViaEngine(
+        book: AccountBook,
+        base: CurrencyType,
+        asOfDateInt: Int?,
+        balanceType: Account.BalanceType,
+        ignoreNetWorthFlags: Boolean,
+        excludeChildrenOfExcludedParents: Boolean,
+    ): Long? {
+        return try {
+            val calcClass = Class.forName("com.infinitekind.moneydance.model.NetWorthCalculator")
+            val ctor = calcClass.getConstructor(AccountBook::class.java, CurrencyType::class.java)
+            val calc = ctor.newInstance(book, base)
+
+            if (asOfDateInt != null && asOfDateInt > 0) {
+                calcClass.getMethod("setAsOfDate", Int::class.javaObjectType).invoke(calc, asOfDateInt)
+            }
+            calcClass.getMethod("setBalanceType", Account.BalanceType::class.java).invoke(calc, balanceType)
+            calcClass
+                .getMethod("setIgnoreAccountSpecificNetWorthFlags", Boolean::class.javaPrimitiveType)
+                .invoke(calc, ignoreNetWorthFlags)
+            calcClass
+                .getMethod("setExcludeChildrenOfExcludedParents", Boolean::class.javaPrimitiveType)
+                .invoke(calc, excludeChildrenOfExcludedParents)
+
+            val total = calcClass.getMethod("calculateTotal").invoke(calc) as? TotalAmount
+            total?.convertToCurrency(base)?.amount ?: 0L
+        } catch (_: ClassNotFoundException) {
+            null
+        } catch (_: NoSuchMethodException) {
+            null
+        }
+    }
+
+    private fun calculateNetWorthFallback(
+        book: AccountBook,
+        base: CurrencyType,
+        asOfDateInt: Int?,
+        balanceType: Account.BalanceType,
+        ignoreNetWorthFlags: Boolean,
+        excludeChildrenOfExcludedParents: Boolean,
+    ): Long {
+        val effectiveDate = asOfDateInt ?: todayDateInt()
+        var total = 0L
+
+        fun traverse(account: Account) {
+            val isRoot = account.accountType == AccountType.ROOT
+            val isBalanceAcct = account.accountType in accountTypes
+            val included = isRoot || ignoreNetWorthFlags || account.shouldBeIncludedInNetWorth()
+
+            if (!isRoot && !included && excludeChildrenOfExcludedParents) {
+                return
+            }
+
+            if (isBalanceAcct && included) {
+                val raw =
+                    if (asOfDateInt != null) {
+                        val b = AccountUtil.getBalanceAsOfDate(book, account, effectiveDate, false)
+                        if (b == Long.MIN_VALUE) 0L else b
+                    } else {
+                        account.getBalance(balanceType)
+                    }
+                total += CurrencyUtil.convertValue(raw, account.currencyType, base, effectiveDate)
+            }
+
+            for (sub in account.subAccounts) {
+                traverse(sub)
+            }
+        }
+
+        traverse(book.rootAccount)
+        return total
+    }
+
+    override fun getCurrencies(asOfDateInt: Int?): CurrenciesResponseModel {
+        val book = accountBookSupplier() ?: error("No Moneydance data file is currently open")
+        val table = book.currencies
+        val base = table.baseType
+        val effectiveDate = asOfDateInt ?: todayDateInt()
+
+        val currencies =
+            table.allCurrencies
+                .filter { it.currencyType == CurrencyType.Type.CURRENCY }
+                .map { curr ->
+                    val rateToBase =
+                        if (curr == base) {
+                            1.0
+                        } else {
+                            safeInverseRate(curr.getRelativeRate(effectiveDate))
+                        }
+                    CurrencyModel(
+                        id = curr.idString,
+                        code = curr.idString,
+                        name = curr.name,
+                        decimalPlaces = curr.decimalPlaces,
+                        rateToBase = rateToBase,
+                        isBase = curr == base,
+                    )
+                }.sortedBy { it.code }
+
+        return CurrenciesResponseModel(
+            baseCurrency = base.idString,
+            asOfDate = effectiveDate.toIsoDateString(),
+            currencies = currencies,
+        )
+    }
+
+    override fun getInvestments(
+        asOfDateInt: Int?,
+        accountId: String?,
+        includeZeroBalance: Boolean,
+    ): InvestmentsResponseModel {
+        val book = accountBookSupplier() ?: error("No Moneydance data file is currently open")
+        val base = book.currencies.baseType
+        val effectiveDate = asOfDateInt ?: todayDateInt()
+        val useLiveBalance = asOfDateInt == null
+
+        val allowedAccountIds: Set<String>? =
+            if (accountId != null) {
+                val target = book.getAccountByUUID(accountId) ?: findAccountByUuid(book.rootAccount, accountId)
+                if (target != null) collectDescendantUuids(target) else setOf(accountId)
+            } else {
+                null
+            }
+
+        val securityAccounts = collectAccounts(book.rootAccount, setOf(AccountType.SECURITY))
+        var totalPortfolioValueBaseRaw = 0L
+
+        val investments =
+            securityAccounts.mapNotNull { acct ->
+                if (allowedAccountIds != null && acct.uuid !in allowedAccountIds) {
+                    return@mapNotNull null
+                }
+                val sharesRaw = getSafeBalance(book, acct, effectiveDate, useLiveBalance, clearedOnly = false)
+                if (!includeZeroBalance && sharesRaw == 0L) {
+                    return@mapNotNull null
+                }
+
+                val security = acct.currencyType
+                val currentPrice = safeInverseRate(security.getRelativeRate(effectiveDate))
+                val valueBaseRaw = CurrencyUtil.convertValue(sharesRaw, security, base, effectiveDate)
+                totalPortfolioValueBaseRaw += valueBaseRaw
+
+                InvestmentModel(
+                    accountId = acct.uuid,
+                    parentAccountId = acct.parentAccount?.takeIf { it.accountType != AccountType.ROOT }?.uuid,
+                    accountName = acct.fullAccountName,
+                    securityId = security.idString,
+                    ticker = security.tickerSymbol?.trim()?.ifEmpty { null },
+                    securityName = security.name,
+                    shares = security.getDoubleValue(sharesRaw),
+                    sharesFormatted = security.formatSemiFancy(sharesRaw, '.'),
+                    currentPrice = currentPrice,
+                    totalValueBase = base.getDoubleValue(valueBaseRaw),
+                    currency = base.idString,
+                )
+            }
+
+        return InvestmentsResponseModel(
+            asOfDate = effectiveDate.toIsoDateString(),
+            baseCurrency = base.idString,
+            totalValueBase = base.getDoubleValue(totalPortfolioValueBaseRaw),
+            investments = investments,
+        )
+    }
+
+    override fun getSecurityPrices(
+        ticker: String?,
+        securityId: String?,
+        startDateInt: Int,
+        endDateInt: Int,
+    ): SecurityPricesResponseModel {
+        val book = accountBookSupplier() ?: error("No Moneydance data file is currently open")
+        if (ticker.isNullOrBlank() && securityId.isNullOrBlank()) {
+            throw IllegalArgumentException("Either 'ticker' or 'security_id' must be provided")
+        }
+
+        val security =
+            findSecurity(book, ticker, securityId)
+                ?: throw IllegalArgumentException(
+                    "Security not found for ticker=$ticker, security_id=$securityId",
+                )
+        val base = book.currencies.baseType
+
+        val prices =
+            security.snapshots
+                .filter { it.dateInt in startDateInt..endDateInt }
+                .sortedBy { it.dateInt }
+                .map { snapshot ->
+                    val rate = snapshot.rate
+                    val price = safeInverseRate(rate)
+                    val highRate = snapshot.dailyHigh
+                    val lowRate = snapshot.dailyLow
+                    val high = highRate.takeIf { it > 0.0 && it != rate }?.let(::safeInverseRate)
+                    val low = lowRate.takeIf { it > 0.0 && it != rate }?.let(::safeInverseRate)
+                    val volume = snapshot.dailyVolume.takeIf { it > 0L }
+
+                    SecurityPricePointModel(
+                        date = snapshot.dateInt.toIsoDateString(),
+                        price = price,
+                        high = high,
+                        low = low,
+                        volume = volume,
+                    )
+                }
+
+        return SecurityPricesResponseModel(
+            securityId = security.idString,
+            ticker = security.tickerSymbol?.trim()?.ifEmpty { null },
+            name = security.name,
+            baseCurrency = base.idString,
+            prices = prices,
+        )
+    }
+
+    override fun getSecurityPerformance(
+        ticker: String?,
+        securityId: String?,
+        accountId: String?,
+    ): SecurityPerformanceModel {
+        val book = accountBookSupplier() ?: error("No Moneydance data file is currently open")
+        if (ticker.isNullOrBlank() && securityId.isNullOrBlank()) {
+            throw IllegalArgumentException("Either 'ticker' or 'security_id' must be provided")
+        }
+
+        val security =
+            findSecurity(book, ticker, securityId)
+                ?: throw IllegalArgumentException(
+                    "Security not found for ticker=$ticker, security_id=$securityId",
+                )
+        val base = book.currencies.baseType
+        val today = todayDateInt()
+
+        val matchingAccounts =
+            if (accountId != null) {
+                val target = book.getAccountByUUID(accountId) ?: findAccountByUuid(book.rootAccount, accountId)
+                if (target == null) {
+                    emptyList()
+                } else {
+                    collectSecurityAccounts(target, security)
+                }
+            } else {
+                collectSecurityAccounts(book.rootAccount, security)
+            }
+
+        var totalSharesRaw = 0L
+        var totalCostBasisBaseRaw = 0L
+        var totalValueBaseRaw = 0L
+        val transactions = mutableListOf<SecurityTransactionModel>()
+
+        for (acct in matchingAccounts) {
+            val shares = acct.balance
+            totalSharesRaw += shares
+
+            val nativeBasis = InvestUtil.getCostBasis(acct)
+            val parentCurrency = acct.parentAccount?.currencyType ?: base
+            totalCostBasisBaseRaw += CurrencyUtil.convertValue(nativeBasis, parentCurrency, base, today)
+            totalValueBaseRaw += CurrencyUtil.convertValue(shares, security, base, today)
+
+            for (txn in book.transactionSet.getTransactionsForAccount(acct)) {
+                val txnPrice = safeInverseRate(security.getRelativeRate(txn.dateInt))
+                val desc =
+                    when (txn) {
+                        is ParentTxn -> txn.description
+                        is SplitTxn -> txn.parentTxn?.description ?: txn.description
+                        else -> txn.description
+                    } ?: ""
+                transactions.add(
+                    SecurityTransactionModel(
+                        date = txn.dateInt.toIsoDateString(),
+                        accountId = acct.uuid,
+                        accountName = acct.fullAccountName,
+                        description = desc,
+                        shares = security.getDoubleValue(txn.value),
+                        sharesFormatted = security.formatSemiFancy(txn.value, '.'),
+                        price = txnPrice,
+                    ),
+                )
+            }
+        }
+
+        transactions.sortBy { it.date }
+
+        val currentPrice = safeInverseRate(security.getRelativeRate(today))
+        val unrealizedGainBaseRaw = totalValueBaseRaw - totalCostBasisBaseRaw
+        val roiPercent =
+            if (totalCostBasisBaseRaw != 0L) {
+                val rawRoi = (unrealizedGainBaseRaw.toDouble() / totalCostBasisBaseRaw.toDouble()) * 100.0
+                if (rawRoi.isFinite()) Math.round(rawRoi * 100.0) / 100.0 else null
+            } else {
+                null
+            }
+
+        return SecurityPerformanceModel(
+            securityId = security.idString,
+            ticker = security.tickerSymbol?.trim()?.ifEmpty { null },
+            name = security.name,
+            baseCurrency = base.idString,
+            totalShares = security.getDoubleValue(totalSharesRaw),
+            totalSharesFormatted = security.formatSemiFancy(totalSharesRaw, '.'),
+            currentPrice = currentPrice,
+            currentValueBase = base.getDoubleValue(totalValueBaseRaw),
+            costBasisBase = base.getDoubleValue(totalCostBasisBaseRaw),
+            unrealizedGainBase = base.getDoubleValue(unrealizedGainBaseRaw),
+            roiPercent = roiPercent,
+            transactions = transactions,
+        )
+    }
+
+    override fun getAccountHierarchy(): AccountHierarchyNode? {
+        val book = accountBookSupplier() ?: return null
+        return buildHierarchyNode(book.rootAccount, skipCategories = true)
+    }
+
+    override fun getCategoryHierarchy(): List<AccountHierarchyNode> {
+        val book = accountBookSupplier() ?: return emptyList()
+        return book.rootAccount.subAccounts
+            .filter { it.accountType == AccountType.INCOME || it.accountType == AccountType.EXPENSE }
+            .map { buildHierarchyNode(it, skipCategories = false) }
+    }
+
+    override fun getSecurityMaster(): List<SecurityMasterEntry> {
+        val book = accountBookSupplier() ?: return emptyList()
+        val today = todayDateInt()
+        return book.currencies.allCurrencies
+            .filter { it.currencyType == CurrencyType.Type.SECURITY }
+            .map { curr ->
+                SecurityMasterEntry(
+                    id = curr.idString,
+                    ticker = curr.tickerSymbol?.trim()?.ifEmpty { null },
+                    name = curr.name,
+                    price = safeInverseRate(curr.getRelativeRate(today)),
+                )
+            }.sortedBy { it.ticker ?: it.name }
+    }
+
+    private fun buildHierarchyNode(
+        account: Account,
+        skipCategories: Boolean,
+    ): AccountHierarchyNode {
+        val children =
+            account.subAccounts
+                .filter { sub ->
+                    !skipCategories || (sub.accountType != AccountType.INCOME && sub.accountType != AccountType.EXPENSE)
+                }.map { buildHierarchyNode(it, skipCategories) }
+                .ifEmpty { null }
+
+        return AccountHierarchyNode(
+            id = account.uuid,
+            name = account.accountName,
+            type = accountTypeString(account.accountType),
+            children = children,
+        )
+    }
+
+    private fun findSecurity(
+        book: AccountBook,
+        ticker: String?,
+        securityId: String?,
+    ): CurrencyType? {
+        val table = book.currencies
+        if (!securityId.isNullOrBlank()) {
+            table.getCurrencyByUUID(securityId)?.let { return it }
+            table.getCurrencyByIDString(securityId)?.let { return it }
+        }
+        if (!ticker.isNullOrBlank()) {
+            table.allCurrencies
+                .firstOrNull {
+                    it.currencyType == CurrencyType.Type.SECURITY &&
+                        ticker.equals(it.tickerSymbol, ignoreCase = true)
+                }?.let { return it }
+            table.allCurrencies
+                .firstOrNull { ticker.equals(it.tickerSymbol, ignoreCase = true) }
+                ?.let { return it }
+        }
+        return null
+    }
+
+    private fun collectSecurityAccounts(
+        root: Account,
+        security: CurrencyType,
+    ): List<Account> {
+        val results = mutableListOf<Account>()
+
+        fun traverse(account: Account) {
+            if (account.accountType == AccountType.SECURITY && security == account.currencyType) {
+                results.add(account)
+            }
+            for (sub in account.subAccounts) {
+                traverse(sub)
+            }
+        }
+        traverse(root)
+        return results
+    }
+
+    private fun collectDescendantUuids(root: Account): Set<String> {
+        val ids = mutableSetOf<String>()
+
+        fun traverse(account: Account) {
+            ids.add(account.uuid)
+            for (sub in account.subAccounts) {
+                traverse(sub)
+            }
+        }
+        traverse(root)
+        return ids
+    }
+
+    private fun safeInverseRate(rate: Double): Double {
+        if (!rate.isFinite() || rate <= 0.0) return 0.0
+        val inv = 1.0 / rate
+        return if (inv.isFinite()) inv else 0.0
+    }
+
     private fun parseStatus(status: String): Byte =
         when (status.lowercase()) {
             "cleared" -> AbstractTxn.STATUS_CLEARED
@@ -309,10 +965,12 @@ class MoneydanceAccountRepository(
                 }
 
         return TransactionModel(
+            id = txn.uuid,
             date = txn.dateInt.toIsoDateString(),
             taxDate = taxDate,
             description = txn.description,
             accountId = txn.account.uuid,
+            accountName = txn.account.fullAccountName,
             amount = amount,
             status = toStatus(txn.status),
             memo = txn.memo?.ifEmpty { null },
@@ -334,6 +992,7 @@ class MoneydanceAccountRepository(
         val tags = split.keywords.toList().ifEmpty { null }
         return SplitModel(
             categoryId = split.account.uuid,
+            categoryName = split.account.fullAccountName,
             amount = split.value,
             memo = split.description?.ifEmpty { null },
             tags = tags,
@@ -361,4 +1020,8 @@ class MoneydanceAccountRepository(
             AccountType.INCOME -> "income"
             AccountType.ROOT -> "root"
         }
+
+    companion object {
+        private const val DEFAULT_CROSS_ACCOUNT_TXN_LIMIT = 5000
+    }
 }

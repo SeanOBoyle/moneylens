@@ -1,0 +1,45 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://moneylens.bergman.house/schema/get-investments-response.json",
+    "title": "GetInvestmentsResponse",
+    "type": "object",
+    "properties": {
+        "as_of_date": { "type": "string", "description": "ISO date (YYYY-MM-DD) of valuation" },
+        "base_currency": { "type": "string", "description": "Base currency code" },
+        "total_value_base": { "type": "number", "description": "Sum of all returned investment positions in base currency" },
+        "investments": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/investment" }
+        }
+    },
+    "required": ["as_of_date", "base_currency", "total_value_base", "investments"],
+    "$defs": {
+        "investment": {
+            "type": "object",
+            "properties": {
+                "account_id": { "type": "string", "description": "Security sub-account UUID" },
+                "parent_account_id": { "type": "string", "description": "Parent investment account UUID" },
+                "account_name": { "type": "string", "description": "Full hierarchical account name" },
+                "security_id": { "type": "string", "description": "Security currency ID string" },
+                "ticker": { "type": "string", "description": "Security ticker symbol" },
+                "security_name": { "type": "string", "description": "Security display name" },
+                "shares": { "type": "number", "description": "Share quantity as decimal number" },
+                "shares_formatted": { "type": "string", "description": "Share quantity formatted to security precision" },
+                "current_price": { "type": "number", "description": "Security price per share in base currency" },
+                "total_value_base": { "type": "number", "description": "Market value of holding in base currency" },
+                "currency": { "type": "string", "description": "Base currency code" }
+            },
+            "required": [
+                "account_id",
+                "account_name",
+                "security_id",
+                "security_name",
+                "shares",
+                "shares_formatted",
+                "current_price",
+                "total_value_base",
+                "currency"
+            ]
+        }
+    }
+}

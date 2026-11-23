@@ -25,18 +25,19 @@ class GetTransactionsTool(
                     .inputSchema(inputSchema)
                     .outputSchema(outputSchema)
                     .description(
-                        "Returns transactions for a specific account, with optional " +
-                            "date range and description filtering.",
+                        "Returns transactions for a specific account or across all accounts, with " +
+                            "optional date range, category, description, sub-account, and confirmation filtering.",
                     ).build(),
             ).callHandler { _, request ->
                 val args = request.arguments() ?: emptyMap()
-                val accountId =
-                    args["account_id"] as? String
-                        ?: error("account_id is required")
+                val accountId = (args["account_id"] as? String)?.ifBlank { null }
+                val includeSubaccounts = (args["include_subaccounts"] as? Boolean) ?: false
+                val categoryId = (args["category_id"] as? String)?.ifBlank { null }
                 val minDate = args["min_date"] as? String
                 val maxDate = args["max_date"] as? String
                 val description = args["description"] as? String
                 val isUnconfirmed = args["is_unconfirmed"] as? Boolean
+                val limit = (args["limit"] as? Number)?.toInt()
 
                 val afterDateInt =
                     minDate?.toMoneydanceDateInt()
@@ -54,6 +55,9 @@ class GetTransactionsTool(
                         beforeDateInt = beforeDateInt,
                         description = description,
                         isUnconfirmed = isUnconfirmed,
+                        categoryId = categoryId,
+                        includeSubaccounts = includeSubaccounts,
+                        limit = limit,
                     )
 
                 McpSchema.CallToolResult

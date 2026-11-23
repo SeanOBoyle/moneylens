@@ -1,0 +1,29 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://moneylens.bergman.house/schema/get-currencies-response.json",
+    "title": "GetCurrenciesResponse",
+    "type": "object",
+    "properties": {
+        "base_currency": { "type": "string", "description": "Base currency code" },
+        "as_of_date": { "type": "string", "description": "ISO date (YYYY-MM-DD) of the exchange rates" },
+        "currencies": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/currency" }
+        }
+    },
+    "required": ["base_currency", "as_of_date", "currencies"],
+    "$defs": {
+        "currency": {
+            "type": "object",
+            "properties": {
+                "id": { "type": "string", "description": "Currency ID string" },
+                "code": { "type": "string", "description": "ISO 4217 currency code" },
+                "name": { "type": "string", "description": "Display name" },
+                "decimal_places": { "type": "integer", "description": "Number of decimal places" },
+                "rate_to_base": { "type": "number", "description": "Value of 1 unit of this currency in the base currency" },
+                "is_base": { "type": "boolean", "description": "Whether this is the book's base currency" }
+            },
+            "required": ["id", "code", "name", "decimal_places", "rate_to_base", "is_base"]
+        }
+    }
+}

@@ -1,0 +1,21 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://moneylens.bergman.house/schema/get-security-performance-request.json",
+    "title": "Get Security Performance Request",
+    "description": "Arguments for deep-dive performance analysis of a security",
+    "type": "object",
+    "properties": {
+        "ticker": {
+            "type": "string",
+            "description": "Ticker symbol of the security. Either 'ticker' or 'security_id' must be provided."
+        },
+        "security_id": {
+            "type": "string",
+            "description": "ID string or UUID of the security. Either 'ticker' or 'security_id' must be provided."
+        },
+        "account_id": {
+            "type": "string",
+            "description": "Optional security sub-account or parent investment account UUID to scope the analysis."
+        }
+    }
+}
