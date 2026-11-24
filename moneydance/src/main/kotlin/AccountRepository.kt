@@ -205,6 +205,301 @@ data class SecurityMasterEntry(
     val price: Double,
 )
 
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class TagSummaryModel(
+    val tag: String,
+    val transactionCount: Int,
+    val firstDate: String? = null,
+    val lastDate: String? = null,
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class TagsResponseModel(
+    val totalTags: Int,
+    val tags: List<TagSummaryModel>,
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class SpendingTrendsSummaryModel(
+    val totalIncome: Double,
+    val totalExpense: Double,
+    val netCashFlow: Double,
+    val savingsRatePercent: Double? = null,
+    val avgMonthlyIncome: Double,
+    val avgMonthlyExpense: Double,
+    val avgMonthlyNet: Double,
+    val transactionCount: Int,
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class SpendingPeriodModel(
+    val period: String,
+    val income: Double,
+    val expense: Double,
+    val netCashFlow: Double,
+    val transactionCount: Int,
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class SpendingYearSummaryModel(
+    val year: Int,
+    val income: Double,
+    val expense: Double,
+    val netCashFlow: Double,
+    val expenseYoyChangePercent: Double? = null,
+    val incomeYoyChangePercent: Double? = null,
+    val transactionCount: Int,
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class SpendingCategoryTrendModel(
+    val categoryId: String,
+    val categoryName: String,
+    val topLevelCategory: String,
+    val type: String,
+    val total: Double,
+    val monthlyAverage: Double,
+    val periodAverage: Double,
+    val shareOfTypePercent: Double? = null,
+    val transactionCount: Int,
+    val minPeriod: Double,
+    val maxPeriod: Double,
+    val yoyChangePercent: Double? = null,
+    val byPeriod: Map<String, Double>,
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class SpendingTrendsResponseModel(
+    val startDate: String,
+    val endDate: String,
+    val granularity: String,
+    val baseCurrency: String,
+    val periodCount: Int,
+    val monthsCovered: Double,
+    val summary: SpendingTrendsSummaryModel,
+    val periods: List<SpendingPeriodModel>,
+    val yearlySummary: List<SpendingYearSummaryModel>? = null,
+    val categories: List<SpendingCategoryTrendModel>,
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class ReminderSplitModel(
+    val categoryId: String,
+    val categoryName: String,
+    val categoryType: String,
+    val amountBase: Double,
+    val memo: String? = null,
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class ReminderModel(
+    val id: String,
+    val description: String,
+    val reminderType: String,
+    val memo: String? = null,
+    val schedule: String,
+    val initialDate: String,
+    val lastDate: String? = null,
+    val lastAcknowledgedDate: String? = null,
+    val nextDueDate: String? = null,
+    val autoCommitDays: Int,
+    val isLoanReminder: Boolean,
+    val accountId: String? = null,
+    val accountName: String? = null,
+    val currencyCode: String? = null,
+    val amountNative: Double? = null,
+    val amountBase: Double? = null,
+    val flowType: String? = null,
+    val splits: List<ReminderSplitModel>? = null,
+    val occurrencesInWindow: Int,
+    val upcomingDates: List<String>,
+    val projectedTotalBase: Double? = null,
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class ReminderCategoryForecastModel(
+    val categoryId: String,
+    val categoryName: String,
+    val type: String,
+    val projectedTotalBase: Double,
+    val occurrencesInWindow: Int,
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class RemindersSummaryModel(
+    val totalReminders: Int,
+    val transactionReminders: Int,
+    val noteReminders: Int,
+    val projectedIncomeTotal: Double,
+    val projectedExpenseTotal: Double,
+    val projectedTransferTotal: Double,
+    val projectedNetCashFlow: Double,
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class RemindersResponseModel(
+    val startDate: String,
+    val endDate: String,
+    val baseCurrency: String,
+    val summary: RemindersSummaryModel,
+    val byCategory: List<ReminderCategoryForecastModel>,
+    val reminders: List<ReminderModel>,
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class NetWorthHistorySummaryModel(
+    val pointCount: Int,
+    val startNetWorth: Double,
+    val endNetWorth: Double,
+    val absoluteChange: Double,
+    val percentChange: Double? = null,
+    val minNetWorth: Double,
+    val minDate: String,
+    val maxNetWorth: Double,
+    val maxDate: String,
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class NetWorthHistoryPointModel(
+    val date: String,
+    val netWorth: Double,
+    val assetsTotal: Double,
+    val liabilitiesTotal: Double,
+    val byType: Map<String, Double>,
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class AccountBalanceSeriesModel(
+    val accountId: String,
+    val accountName: String,
+    val type: String,
+    val balances: Map<String, Double>,
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class NetWorthHistoryResponseModel(
+    val startDate: String,
+    val endDate: String,
+    val interval: String,
+    val baseCurrency: String,
+    val summary: NetWorthHistorySummaryModel,
+    val points: List<NetWorthHistoryPointModel>,
+    val accounts: List<AccountBalanceSeriesModel>? = null,
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class InvestmentIncomeSummaryModel(
+    val dividendsCash: Double,
+    val dividendsReinvested: Double,
+    val totalDividends: Double,
+    val miscIncome: Double,
+    val investmentExpenses: Double,
+    val netInvestmentIncome: Double,
+    val realizedShortTermGain: Double,
+    val realizedLongTermGain: Double,
+    val realizedTotalGain: Double,
+    val totalProceeds: Double,
+    val totalCostBasis: Double,
+    val totalTaxableInvestmentReturn: Double,
+    val incomeEventCount: Int,
+    val saleEventCount: Int,
+    val warnings: List<String>? = null,
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class InvestmentIncomePeriodModel(
+    val period: String,
+    val dividendsCash: Double,
+    val dividendsReinvested: Double,
+    val miscIncome: Double,
+    val investmentExpenses: Double,
+    val netInvestmentIncome: Double,
+    val realizedShortTermGain: Double,
+    val realizedLongTermGain: Double,
+    val realizedTotalGain: Double,
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class InvestmentIncomeAccountModel(
+    val accountId: String,
+    val accountName: String,
+    val dividendsCash: Double,
+    val dividendsReinvested: Double,
+    val miscIncome: Double,
+    val investmentExpenses: Double,
+    val netInvestmentIncome: Double,
+    val realizedShortTermGain: Double,
+    val realizedLongTermGain: Double,
+    val realizedTotalGain: Double,
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class InvestmentIncomeSecurityModel(
+    val securityId: String,
+    val ticker: String? = null,
+    val securityName: String,
+    val dividendsCash: Double,
+    val dividendsReinvested: Double,
+    val miscIncome: Double,
+    val realizedShortTermGain: Double,
+    val realizedLongTermGain: Double,
+    val realizedTotalGain: Double,
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class InvestmentIncomeEventModel(
+    val date: String,
+    val accountId: String,
+    val accountName: String,
+    val eventType: String,
+    val securityId: String? = null,
+    val ticker: String? = null,
+    val securityName: String? = null,
+    val description: String,
+    val amountBase: Double? = null,
+    val proceedsBase: Double? = null,
+    val costBasisBase: Double? = null,
+    val shortTermGainBase: Double? = null,
+    val longTermGainBase: Double? = null,
+    val realizedGainBase: Double? = null,
+    val warning: String? = null,
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class InvestmentIncomeResponseModel(
+    val startDate: String,
+    val endDate: String,
+    val granularity: String,
+    val baseCurrency: String,
+    val summary: InvestmentIncomeSummaryModel,
+    val periods: List<InvestmentIncomePeriodModel>,
+    val byAccount: List<InvestmentIncomeAccountModel>,
+    val bySecurity: List<InvestmentIncomeSecurityModel>,
+    val events: List<InvestmentIncomeEventModel>? = null,
+)
+
 data class AccountFilter(
     val types: Set<String>? = null,
     val name: String? = null,
@@ -232,6 +527,8 @@ interface AccountRepository {
         isUnconfirmed: Boolean? = null,
         categoryId: String? = null,
         includeSubaccounts: Boolean = false,
+        includeTags: Set<String>? = null,
+        excludeTags: Set<String>? = null,
         limit: Int? = null,
     ): List<TransactionModel>
 
@@ -265,6 +562,54 @@ interface AccountRepository {
         accountId: String? = null,
     ): SecurityPerformanceModel
 
+    fun listTags(
+        minDateInt: Int? = null,
+        maxDateInt: Int? = null,
+    ): TagsResponseModel
+
+    fun getSpendingTrends(
+        startDateInt: Int,
+        endDateInt: Int,
+        granularity: String = "month",
+        type: String = "all",
+        categoryIds: Set<String>? = null,
+        accountIds: Set<String>? = null,
+        includeTags: Set<String>? = null,
+        excludeTags: Set<String>? = null,
+        rollupDepth: Int? = null,
+        includeUnconfirmed: Boolean = true,
+        useTaxDate: Boolean = false,
+        topNCategories: Int? = null,
+    ): SpendingTrendsResponseModel
+
+    fun getReminders(
+        startDateInt: Int,
+        endDateInt: Int,
+        includeNotes: Boolean = false,
+        includeExpired: Boolean = false,
+        accountId: String? = null,
+    ): RemindersResponseModel
+
+    fun getNetWorthHistory(
+        startDateInt: Int,
+        endDateInt: Int,
+        interval: String = "month",
+        accountIds: Set<String>? = null,
+        includeAccounts: Boolean = false,
+        clearedOnly: Boolean = false,
+        ignoreNetWorthFlags: Boolean = false,
+        excludeChildrenOfExcludedParents: Boolean = true,
+    ): NetWorthHistoryResponseModel
+
+    fun getInvestmentIncome(
+        startDateInt: Int,
+        endDateInt: Int,
+        granularity: String = "year",
+        accountIds: Set<String>? = null,
+        includeRealizedGains: Boolean = true,
+        includeTransactions: Boolean = false,
+    ): InvestmentIncomeResponseModel
+
     fun getAccountHierarchy(): AccountHierarchyNode?
 
     fun getCategoryHierarchy(): List<AccountHierarchyNode>
@@ -275,7 +620,16 @@ interface AccountRepository {
 internal fun todayDateInt(): Int =
     LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE).toInt()
 
+internal fun LocalDate.toMoneydanceDateInt(): Int =
+    format(DateTimeFormatter.BASIC_ISO_DATE).toInt()
+
 internal fun String.toMoneydanceDateInt(): Int = replace("-", "").toInt()
+
+internal fun Int.toLocalDate(): LocalDate {
+    val s = toString()
+    require(s.length == 8) { "Invalid Moneydance date int: $this" }
+    return LocalDate.of(s.substring(0, 4).toInt(), s.substring(4, 6).toInt(), s.substring(6, 8).toInt())
+}
 
 internal fun Int.toIsoDateString(): String {
     val s = toString()

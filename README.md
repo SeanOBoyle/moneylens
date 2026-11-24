@@ -15,15 +15,19 @@ adding the financial analysis tools and MCP resources inspired by `md-mcp`.
 Money Lens runs as a Moneydance extension, exposing your financial data via MCP on
 `http://127.0.0.1:51234/mcp`:
 
+- **Spending trends & retirement budgeting** — server-side category income/expense aggregation
+  by month, quarter, year, or total (with parent category rollups, monthly averages, YoY growth,
+  and tag include/exclude filtering), plus recurring bill/income forecasting from reminders
 - **Account balances & metadata** — list accounts with current or historical balances,
   cleared-only filtering, inactive/hidden toggles, notes, account numbers, and interest rates
-- **Net worth & currencies** — aggregate net worth using Moneydance's `NetWorthCalculator`
-  and currency exchange rates relative to your base currency
-- **Investments & securities** — inspect portfolio holdings, historical security price
-  snapshots, and security performance (cost basis, unrealized gain/loss, ROI, history)
-- **Transactions (read & write)** — query transactions for one account or across all
-  accounts (with date range, category, description, sub-account, and confirmation filters),
-  and create single, multi-split, or investment transactions
+- **Net worth, balance history & currencies** — aggregate net worth using Moneydance's
+  `NetWorthCalculator`, multi-date net worth & account balance time series, and currency exchange rates
+- **Investments, dividends & realized gains** — inspect portfolio holdings, historical security
+  price snapshots, security performance (cost basis, unrealized gain/loss, ROI), and annual/periodic
+  dividends, reinvested dividends, interest, fees, and short/long-term realized capital gains
+- **Transactions & tags (read & write)** — discover all transaction tags, query transactions for
+  one account or across all accounts (with date, category, description, sub-account, tag, and
+  confirmation filters), and create single, multi-split, or investment transactions
 - **MCP Resources** — structured JSON trees for account hierarchy, categories, and securities
 
 ## MCP Tools
@@ -34,11 +38,16 @@ Money Lens runs as a Moneydance extension, exposing your financial data via MCP 
 | `ping`                     | Connectivity check returning server status, Moneydance version/build, open data file name, and base currency.                   |
 | `list_accounts`            | List accounts with current/historical balances (`as_of_date`, `cleared_only`), `include_inactive`/`include_hidden`, and metadata. |
 | `list_categories`          | List income and expense categories with filtering by `name`, `id`, `type`, `include_inactive`, and `limit`.                     |
-| `get_transactions`         | Query transactions for one account or across all accounts (`account_id` optional), with date, `category_id`, `description`, `include_subaccounts`, `is_unconfirmed`, and `limit` filters. |
+| `list_tags`                | Discover all transaction tags used across the ledger with usage counts and date ranges.                                         |
+| `get_transactions`         | Query transactions for one account or across all accounts (`account_id` optional), with date, `category_id`, `description`, `include_subaccounts`, `include_tags`, `exclude_tags`, `is_unconfirmed`, and `limit` filters. |
 | `create_transactions`      | Create one or more transactions with optional splits or investment fields.                                                      |
+| `get_spending_trends`      | Server-side income & expense aggregation by category (with `rollup_depth`, `granularity`, `include_tags`/`exclude_tags`, `top_n_categories`), returning totals, monthly averages, period min/max, and YoY growth. |
+| `get_reminders`            | List scheduled/recurring bills, income, and transfers with upcoming due dates and projected cash-flow totals by category.       |
 | `get_net_worth`            | Calculate aggregate net worth as of a date using Moneydance's calculation engine (`current` or `normal` balance type).          |
+| `get_net_worth_history`    | Compute multi-date net worth, asset/liability breakdown, account-type totals, and optional per-account time series in one call. |
 | `get_currencies`           | List available currencies and exchange rates relative to the base currency.                                                     |
 | `get_investments`          | List securities held in investment accounts with share quantities, prices, and base-currency market values.                     |
+| `get_investment_income`    | Summarize cash/reinvested dividends, misc investment income, fees, and realized short-term/long-term capital gains by period, account, and security. |
 | `get_security_prices`      | Retrieve historical price snapshots for a security by `ticker` or `security_id` within a date range.                            |
 | `get_security_performance` | Analyze a security's total shares, current value, cost basis, unrealized gain/loss, simple ROI %, and transaction history.      |
 

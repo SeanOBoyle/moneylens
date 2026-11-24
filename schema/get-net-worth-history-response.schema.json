@@ -1,0 +1,70 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://moneylens.bergman.house/schema/get-net-worth-history-response.json",
+    "title": "GetNetWorthHistoryResponse",
+    "type": "object",
+    "properties": {
+        "start_date": { "type": "string" },
+        "end_date": { "type": "string" },
+        "interval": { "type": "string", "enum": ["week", "month", "quarter", "year"] },
+        "base_currency": { "type": "string" },
+        "summary": {
+            "type": "object",
+            "properties": {
+                "point_count": { "type": "integer" },
+                "start_net_worth": { "type": "number" },
+                "end_net_worth": { "type": "number" },
+                "absolute_change": { "type": "number" },
+                "percent_change": { "type": "number" },
+                "min_net_worth": { "type": "number" },
+                "min_date": { "type": "string" },
+                "max_net_worth": { "type": "number" },
+                "max_date": { "type": "string" }
+            },
+            "required": [
+                "point_count",
+                "start_net_worth",
+                "end_net_worth",
+                "absolute_change",
+                "min_net_worth",
+                "min_date",
+                "max_net_worth",
+                "max_date"
+            ]
+        },
+        "points": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "date": { "type": "string" },
+                    "net_worth": { "type": "number" },
+                    "assets_total": { "type": "number" },
+                    "liabilities_total": { "type": "number" },
+                    "by_type": {
+                        "type": "object",
+                        "additionalProperties": { "type": "number" }
+                    }
+                },
+                "required": ["date", "net_worth", "assets_total", "liabilities_total", "by_type"]
+            }
+        },
+        "accounts": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "account_id": { "type": "string" },
+                    "account_name": { "type": "string" },
+                    "type": { "type": "string" },
+                    "balances": {
+                        "type": "object",
+                        "additionalProperties": { "type": "number" }
+                    }
+                },
+                "required": ["account_id", "account_name", "type", "balances"]
+            }
+        }
+    },
+    "required": ["start_date", "end_date", "interval", "base_currency", "summary", "points"]
+}

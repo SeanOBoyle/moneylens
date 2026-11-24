@@ -1,10 +1,10 @@
 {
   "vendor" = "Lucas Bergman (fork with analytics)";
-  "module_build" = "2";
+  "module_build" = "3";
   "module_name" = "Money Lens";
-  "module_desc" = "MCP server for Moneydance transaction entry, balances, net worth, and portfolio analytics";
+  "module_desc" = "MCP server for Moneydance spending trends, retirement cash-flow analytics, balances, net worth, investments, and transaction entry";
   "id" = "moneylens";
-  "version" = "0.2";
+  "version" = "0.3";
   "package" = "com.moneydance.modules.features.moneylens";
   "minbuild" = "1372";
 }

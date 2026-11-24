@@ -1,0 +1,114 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://moneylens.bergman.house/schema/get-spending-trends-response.json",
+    "title": "GetSpendingTrendsResponse",
+    "type": "object",
+    "properties": {
+        "start_date": { "type": "string" },
+        "end_date": { "type": "string" },
+        "granularity": { "type": "string", "enum": ["month", "quarter", "year", "total"] },
+        "base_currency": { "type": "string" },
+        "period_count": { "type": "integer" },
+        "months_covered": { "type": "number" },
+        "summary": {
+            "type": "object",
+            "properties": {
+                "total_income": { "type": "number" },
+                "total_expense": { "type": "number" },
+                "net_cash_flow": { "type": "number" },
+                "savings_rate_percent": { "type": "number" },
+                "avg_monthly_income": { "type": "number" },
+                "avg_monthly_expense": { "type": "number" },
+                "avg_monthly_net": { "type": "number" },
+                "transaction_count": { "type": "integer" }
+            },
+            "required": [
+                "total_income",
+                "total_expense",
+                "net_cash_flow",
+                "avg_monthly_income",
+                "avg_monthly_expense",
+                "avg_monthly_net",
+                "transaction_count"
+            ]
+        },
+        "periods": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "period": { "type": "string" },
+                    "income": { "type": "number" },
+                    "expense": { "type": "number" },
+                    "net_cash_flow": { "type": "number" },
+                    "transaction_count": { "type": "integer" }
+                },
+                "required": ["period", "income", "expense", "net_cash_flow", "transaction_count"]
+            }
+        },
+        "yearly_summary": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "year": { "type": "integer" },
+                    "income": { "type": "number" },
+                    "expense": { "type": "number" },
+                    "net_cash_flow": { "type": "number" },
+                    "expense_yoy_change_percent": { "type": "number" },
+                    "income_yoy_change_percent": { "type": "number" },
+                    "transaction_count": { "type": "integer" }
+                },
+                "required": ["year", "income", "expense", "net_cash_flow", "transaction_count"]
+            }
+        },
+        "categories": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "category_id": { "type": "string" },
+                    "category_name": { "type": "string" },
+                    "top_level_category": { "type": "string" },
+                    "type": { "type": "string", "enum": ["expense", "income"] },
+                    "total": { "type": "number" },
+                    "monthly_average": { "type": "number" },
+                    "period_average": { "type": "number" },
+                    "share_of_type_percent": { "type": "number" },
+                    "transaction_count": { "type": "integer" },
+                    "min_period": { "type": "number" },
+                    "max_period": { "type": "number" },
+                    "yoy_change_percent": { "type": "number" },
+                    "by_period": {
+                        "type": "object",
+                        "additionalProperties": { "type": "number" }
+                    }
+                },
+                "required": [
+                    "category_id",
+                    "category_name",
+                    "top_level_category",
+                    "type",
+                    "total",
+                    "monthly_average",
+                    "period_average",
+                    "transaction_count",
+                    "min_period",
+                    "max_period",
+                    "by_period"
+                ]
+            }
+        }
+    },
+    "required": [
+        "start_date",
+        "end_date",
+        "granularity",
+        "base_currency",
+        "period_count",
+        "months_covered",
+        "summary",
+        "periods",
+        "categories"
+    ]
+}

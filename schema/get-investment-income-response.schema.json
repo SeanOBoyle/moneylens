@@ -1,0 +1,170 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://moneylens.bergman.house/schema/get-investment-income-response.json",
+    "title": "GetInvestmentIncomeResponse",
+    "type": "object",
+    "properties": {
+        "start_date": { "type": "string" },
+        "end_date": { "type": "string" },
+        "granularity": { "type": "string", "enum": ["month", "quarter", "year", "total"] },
+        "base_currency": { "type": "string" },
+        "summary": {
+            "type": "object",
+            "properties": {
+                "dividends_cash": { "type": "number" },
+                "dividends_reinvested": { "type": "number" },
+                "total_dividends": { "type": "number" },
+                "misc_income": { "type": "number" },
+                "investment_expenses": { "type": "number" },
+                "net_investment_income": { "type": "number" },
+                "realized_short_term_gain": { "type": "number" },
+                "realized_long_term_gain": { "type": "number" },
+                "realized_total_gain": { "type": "number" },
+                "total_proceeds": { "type": "number" },
+                "total_cost_basis": { "type": "number" },
+                "total_taxable_investment_return": { "type": "number" },
+                "income_event_count": { "type": "integer" },
+                "sale_event_count": { "type": "integer" },
+                "warnings": {
+                    "type": "array",
+                    "items": { "type": "string" }
+                }
+            },
+            "required": [
+                "dividends_cash",
+                "dividends_reinvested",
+                "total_dividends",
+                "misc_income",
+                "investment_expenses",
+                "net_investment_income",
+                "realized_short_term_gain",
+                "realized_long_term_gain",
+                "realized_total_gain",
+                "total_proceeds",
+                "total_cost_basis",
+                "total_taxable_investment_return",
+                "income_event_count",
+                "sale_event_count"
+            ]
+        },
+        "periods": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "period": { "type": "string" },
+                    "dividends_cash": { "type": "number" },
+                    "dividends_reinvested": { "type": "number" },
+                    "misc_income": { "type": "number" },
+                    "investment_expenses": { "type": "number" },
+                    "net_investment_income": { "type": "number" },
+                    "realized_short_term_gain": { "type": "number" },
+                    "realized_long_term_gain": { "type": "number" },
+                    "realized_total_gain": { "type": "number" }
+                },
+                "required": [
+                    "period",
+                    "dividends_cash",
+                    "dividends_reinvested",
+                    "misc_income",
+                    "investment_expenses",
+                    "net_investment_income",
+                    "realized_short_term_gain",
+                    "realized_long_term_gain",
+                    "realized_total_gain"
+                ]
+            }
+        },
+        "by_account": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "account_id": { "type": "string" },
+                    "account_name": { "type": "string" },
+                    "dividends_cash": { "type": "number" },
+                    "dividends_reinvested": { "type": "number" },
+                    "misc_income": { "type": "number" },
+                    "investment_expenses": { "type": "number" },
+                    "net_investment_income": { "type": "number" },
+                    "realized_short_term_gain": { "type": "number" },
+                    "realized_long_term_gain": { "type": "number" },
+                    "realized_total_gain": { "type": "number" }
+                },
+                "required": [
+                    "account_id",
+                    "account_name",
+                    "dividends_cash",
+                    "dividends_reinvested",
+                    "misc_income",
+                    "investment_expenses",
+                    "net_investment_income",
+                    "realized_short_term_gain",
+                    "realized_long_term_gain",
+                    "realized_total_gain"
+                ]
+            }
+        },
+        "by_security": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "security_id": { "type": "string" },
+                    "ticker": { "type": "string" },
+                    "security_name": { "type": "string" },
+                    "dividends_cash": { "type": "number" },
+                    "dividends_reinvested": { "type": "number" },
+                    "misc_income": { "type": "number" },
+                    "realized_short_term_gain": { "type": "number" },
+                    "realized_long_term_gain": { "type": "number" },
+                    "realized_total_gain": { "type": "number" }
+                },
+                "required": [
+                    "security_id",
+                    "security_name",
+                    "dividends_cash",
+                    "dividends_reinvested",
+                    "misc_income",
+                    "realized_short_term_gain",
+                    "realized_long_term_gain",
+                    "realized_total_gain"
+                ]
+            }
+        },
+        "events": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "date": { "type": "string" },
+                    "account_id": { "type": "string" },
+                    "account_name": { "type": "string" },
+                    "event_type": { "type": "string" },
+                    "security_id": { "type": "string" },
+                    "ticker": { "type": "string" },
+                    "security_name": { "type": "string" },
+                    "description": { "type": "string" },
+                    "amount_base": { "type": "number" },
+                    "proceeds_base": { "type": "number" },
+                    "cost_basis_base": { "type": "number" },
+                    "short_term_gain_base": { "type": "number" },
+                    "long_term_gain_base": { "type": "number" },
+                    "realized_gain_base": { "type": "number" },
+                    "warning": { "type": "string" }
+                },
+                "required": ["date", "account_id", "account_name", "event_type", "description"]
+            }
+        }
+    },
+    "required": [
+        "start_date",
+        "end_date",
+        "granularity",
+        "base_currency",
+        "summary",
+        "periods",
+        "by_account",
+        "by_security"
+    ]
+}

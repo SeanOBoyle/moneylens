@@ -26,7 +26,7 @@ class GetTransactionsTool(
                     .outputSchema(outputSchema)
                     .description(
                         "Returns transactions for a specific account or across all accounts, with " +
-                            "optional date range, category, description, sub-account, and confirmation filtering.",
+                            "optional date range, category, description, sub-account, tag, and confirmation filtering.",
                     ).build(),
             ).callHandler { _, request ->
                 val args = request.arguments() ?: emptyMap()
@@ -37,6 +37,16 @@ class GetTransactionsTool(
                 val maxDate = args["max_date"] as? String
                 val description = args["description"] as? String
                 val isUnconfirmed = args["is_unconfirmed"] as? Boolean
+                val includeTags =
+                    (args["include_tags"] as? List<*>)
+                        ?.mapNotNull { (it as? String)?.trim()?.ifEmpty { null } }
+                        ?.toSet()
+                        ?.ifEmpty { null }
+                val excludeTags =
+                    (args["exclude_tags"] as? List<*>)
+                        ?.mapNotNull { (it as? String)?.trim()?.ifEmpty { null } }
+                        ?.toSet()
+                        ?.ifEmpty { null }
                 val limit = (args["limit"] as? Number)?.toInt()
 
                 val afterDateInt =
@@ -57,6 +67,8 @@ class GetTransactionsTool(
                         isUnconfirmed = isUnconfirmed,
                         categoryId = categoryId,
                         includeSubaccounts = includeSubaccounts,
+                        includeTags = includeTags,
+                        excludeTags = excludeTags,
                         limit = limit,
                     )
 

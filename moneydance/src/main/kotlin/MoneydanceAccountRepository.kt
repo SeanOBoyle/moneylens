@@ -251,6 +251,8 @@ class MoneydanceAccountRepository(
         isUnconfirmed: Boolean?,
         categoryId: String?,
         includeSubaccounts: Boolean,
+        includeTags: Set<String>?,
+        excludeTags: Set<String>?,
         limit: Int?,
     ): List<TransactionModel> {
         val book = accountBookSupplier() ?: return emptyList()
@@ -283,6 +285,9 @@ class MoneydanceAccountRepository(
                     .filterIsInstance<ParentTxn>()
             }
 
+        val includeTagsNorm = MoneydanceAnalytics.normalizeTagSet(includeTags)
+        val excludeTagsNorm = MoneydanceAnalytics.normalizeTagSet(excludeTags)
+
         val filtered =
             parentTxns
                 .filter { it.dateInt >= afterDateInt && (beforeDateInt == null || it.dateInt <= beforeDateInt) }
@@ -306,6 +311,27 @@ class MoneydanceAccountRepository(
                         txns.filter { txn ->
                             val unconfirmed = txn.isNew || (0 until txn.splitCount).any { txn.getSplit(it).isNew }
                             unconfirmed == isUnconfirmed
+                        }
+                    } else {
+                        txns
+                    }
+                }.let { txns ->
+                    if (includeTagsNorm != null || excludeTagsNorm != null) {
+                        txns.filter { txn ->
+                            val txnTags = mutableSetOf<String>()
+                            txn.keywords.orEmpty().forEach { kw ->
+                                val t = kw.trim().lowercase()
+                                if (t.isNotEmpty()) txnTags.add(t)
+                            }
+                            for (i in 0 until txn.splitCount) {
+                                txn.getSplit(i).keywords.orEmpty().forEach { kw ->
+                                    val t = kw.trim().lowercase()
+                                    if (t.isNotEmpty()) txnTags.add(t)
+                                }
+                            }
+                            val passesInclude = includeTagsNorm == null || txnTags.any { it in includeTagsNorm }
+                            val passesExclude = excludeTagsNorm == null || txnTags.none { it in excludeTagsNorm }
+                            passesInclude && passesExclude
                         }
                     } else {
                         txns
@@ -535,7 +561,7 @@ class MoneydanceAccountRepository(
         fun traverse(account: Account) {
             val isRoot = account.accountType == AccountType.ROOT
             val isBalanceAcct = account.accountType in accountTypes
-            val included = isRoot || ignoreNetWorthFlags || account.shouldBeIncludedInNetWorth()
+            val included = isRoot || ignoreNetWorthFlags || MoneydanceAnalytics.isIncludedInNetWorth(account)
 
             if (!isRoot && !included && excludeChildrenOfExcludedParents) {
                 return
@@ -793,6 +819,108 @@ class MoneydanceAccountRepository(
             unrealizedGainBase = base.getDoubleValue(unrealizedGainBaseRaw),
             roiPercent = roiPercent,
             transactions = transactions,
+        )
+    }
+
+    override fun listTags(
+        minDateInt: Int?,
+        maxDateInt: Int?,
+    ): TagsResponseModel {
+        val book = accountBookSupplier() ?: return TagsResponseModel(totalTags = 0, tags = emptyList())
+        return MoneydanceAnalytics.listTags(book, minDateInt, maxDateInt)
+    }
+
+    override fun getSpendingTrends(
+        startDateInt: Int,
+        endDateInt: Int,
+        granularity: String,
+        type: String,
+        categoryIds: Set<String>?,
+        accountIds: Set<String>?,
+        includeTags: Set<String>?,
+        excludeTags: Set<String>?,
+        rollupDepth: Int?,
+        includeUnconfirmed: Boolean,
+        useTaxDate: Boolean,
+        topNCategories: Int?,
+    ): SpendingTrendsResponseModel {
+        val book = accountBookSupplier() ?: error("No Moneydance data file is currently open")
+        return MoneydanceAnalytics.getSpendingTrends(
+            book = book,
+            startDateInt = startDateInt,
+            endDateInt = endDateInt,
+            granularity = granularity,
+            type = type,
+            categoryIds = categoryIds,
+            accountIds = accountIds,
+            includeTags = includeTags,
+            excludeTags = excludeTags,
+            rollupDepth = rollupDepth,
+            includeUnconfirmed = includeUnconfirmed,
+            useTaxDate = useTaxDate,
+            topNCategories = topNCategories,
+        )
+    }
+
+    override fun getReminders(
+        startDateInt: Int,
+        endDateInt: Int,
+        includeNotes: Boolean,
+        includeExpired: Boolean,
+        accountId: String?,
+    ): RemindersResponseModel {
+        val book = accountBookSupplier() ?: error("No Moneydance data file is currently open")
+        return MoneydanceAnalytics.getReminders(
+            book = book,
+            startDateInt = startDateInt,
+            endDateInt = endDateInt,
+            includeNotes = includeNotes,
+            includeExpired = includeExpired,
+            accountId = accountId,
+        )
+    }
+
+    override fun getNetWorthHistory(
+        startDateInt: Int,
+        endDateInt: Int,
+        interval: String,
+        accountIds: Set<String>?,
+        includeAccounts: Boolean,
+        clearedOnly: Boolean,
+        ignoreNetWorthFlags: Boolean,
+        excludeChildrenOfExcludedParents: Boolean,
+    ): NetWorthHistoryResponseModel {
+        val book = accountBookSupplier() ?: error("No Moneydance data file is currently open")
+        return MoneydanceAnalytics.getNetWorthHistory(
+            book = book,
+            startDateInt = startDateInt,
+            endDateInt = endDateInt,
+            interval = interval,
+            accountIds = accountIds,
+            includeAccounts = includeAccounts,
+            clearedOnly = clearedOnly,
+            ignoreNetWorthFlags = ignoreNetWorthFlags,
+            excludeChildrenOfExcludedParents = excludeChildrenOfExcludedParents,
+        )
+    }
+
+    override fun getInvestmentIncome(
+        startDateInt: Int,
+        endDateInt: Int,
+        granularity: String,
+        accountIds: Set<String>?,
+        includeRealizedGains: Boolean,
+        includeTransactions: Boolean,
+    ): InvestmentIncomeResponseModel {
+        val book = accountBookSupplier() ?: error("No Moneydance data file is currently open")
+        return MoneydanceAnalytics.getInvestmentIncome(
+            book = book,
+            startDateInt = startDateInt,
+            endDateInt = endDateInt,
+            granularity = granularity,
+            accountIds = accountIds,
+            includeRealizedGains = includeRealizedGains,
+            includeTransactions = includeTransactions,
         )
     }
 

@@ -5,7 +5,10 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.infinitekind.moneydance.model.Account
 import com.infinitekind.moneydance.model.AccountBook
 import com.infinitekind.moneydance.model.CurrencyType
+import com.infinitekind.moneydance.model.InvestFields
+import com.infinitekind.moneydance.model.InvestTxnType
 import com.infinitekind.moneydance.model.ParentTxn
+import com.infinitekind.moneydance.model.Reminder
 import com.infinitekind.moneydance.model.SplitTxn
 import java.net.ServerSocket
 import java.net.URI
@@ -44,6 +47,7 @@ private fun testNullBookHandling() {
     check(ping.baseCurrency == null)
     check(repo.listAccounts().isEmpty())
     check(repo.listCategories().isEmpty())
+    check(repo.listTags().tags.isEmpty())
     check(repo.getTransactions(accountId = null, afterDateInt = 20260101).isEmpty())
     check(repo.getAccountHierarchy() == null)
     check(repo.getCategoryHierarchy().isEmpty())
@@ -130,7 +134,7 @@ private fun testEndToEndMcpServer() {
         check(initRes["result"]["serverInfo"]["version"].asText() == McpServer.SERVER_VERSION)
         sendRpc("notifications/initialized", isNotification = true)
 
-        // 2. Verify all 11 tools are listed
+        // 2. Verify all 16 tools are listed
         val toolsRes = sendRpc("tools/list")!!
         val toolNames = toolsRes["result"]["tools"].map { it["name"].asText() }.toSet()
         val expectedTools =
@@ -139,11 +143,16 @@ private fun testEndToEndMcpServer() {
                 "ping",
                 "list_accounts",
                 "list_categories",
+                "list_tags",
                 "get_transactions",
                 "create_transactions",
+                "get_spending_trends",
+                "get_reminders",
                 "get_net_worth",
+                "get_net_worth_history",
                 "get_currencies",
                 "get_investments",
+                "get_investment_income",
                 "get_security_prices",
                 "get_security_performance",
             )
@@ -194,16 +203,77 @@ private fun testEndToEndMcpServer() {
         val categories = callTool("list_categories")
         check(categories["structuredContent"]["categories"].size() == 1)
 
-        // Cross-account get_transactions (no account_id)
+        val tagsRes = callTool("list_tags", mapOf("min_date" to "2026-01-01"))
+        check(tagsRes["structuredContent"]["total_tags"].asInt() == 2)
+        check(tagsRes["structuredContent"]["tags"][0]["tag"].asText() == "food")
+
+        // Cross-account get_transactions (no account_id) with tag filters
         val crossTxns =
             callTool(
                 "get_transactions",
-                mapOf("min_date" to "2026-11-01", "max_date" to "2026-11-22", "category_id" to "cat-1", "limit" to 10),
+                mapOf(
+                    "min_date" to "2026-11-01",
+                    "max_date" to "2026-11-22",
+                    "category_id" to "cat-1",
+                    "include_tags" to listOf("food"),
+                    "exclude_tags" to listOf("one-time"),
+                    "limit" to 10,
+                ),
             )
         check(crossTxns["structuredContent"]["transactions"].size() == 1)
         check(fakeRepo.lastTxnAccountId == null)
         check(fakeRepo.lastTxnCategoryId == "cat-1")
+        check(fakeRepo.lastTxnIncludeTags == setOf("food"))
+        check(fakeRepo.lastTxnExcludeTags == setOf("one-time"))
         check(fakeRepo.lastTxnLimit == 10)
+
+        val trendsRes =
+            callTool(
+                "get_spending_trends",
+                mapOf(
+                    "start_date" to "2025-01-01",
+                    "end_date" to "2026-12-31",
+                    "granularity" to "year",
+                    "exclude_tags" to listOf("one-time"),
+                    "rollup_depth" to 1,
+                ),
+            )
+        check(trendsRes["structuredContent"]["summary"]["total_expense"].asDouble() == 48000.0)
+        check(trendsRes["structuredContent"]["categories"].size() == 2)
+
+        val remindersRes =
+            callTool(
+                "get_reminders",
+                mapOf("start_date" to "2026-11-22", "end_date" to "2027-11-21"),
+            )
+        check(remindersRes["structuredContent"]["summary"]["transaction_reminders"].asInt() == 1)
+        check(remindersRes["structuredContent"]["reminders"][0]["occurrences_in_window"].asInt() == 12)
+
+        val nwHistRes =
+            callTool(
+                "get_net_worth_history",
+                mapOf(
+                    "start_date" to "2026-01-01",
+                    "end_date" to "2026-11-22",
+                    "interval" to "quarter",
+                    "include_accounts" to true,
+                ),
+            )
+        check(nwHistRes["structuredContent"]["points"].size() == 2)
+        check(nwHistRes["structuredContent"]["summary"]["end_net_worth"].asDouble() == 250000.75)
+
+        val invIncRes =
+            callTool(
+                "get_investment_income",
+                mapOf(
+                    "start_date" to "2026-01-01",
+                    "end_date" to "2026-11-22",
+                    "granularity" to "year",
+                    "include_transactions" to true,
+                ),
+            )
+        check(invIncRes["structuredContent"]["summary"]["total_dividends"].asDouble() == 1800.0)
+        check(invIncRes["structuredContent"]["summary"]["realized_long_term_gain"].asDouble() == 2500.0)
 
         val createRes =
             callTool(
@@ -420,6 +490,325 @@ private fun testMoneydanceRepositoryWithFakeBook() {
     val prices = repo.getSecurityPrices(ticker = "VTI", startDateInt = 20261101, endDateInt = 20261130)
     check(prices.prices.size == 1) { "Expected 1 price snapshot, got ${prices.prices}" }
     check(Math.abs(prices.prices[0].price - 300.0) < 0.01) { "Expected price ~300.0, got ${prices.prices[0].price}" }
+
+    // --- Retirement & Spending Analytics Runtime Tests ---
+    // Hierarchical categories: Food -> Food:Groceries (reuse existing), Food:Dining; plus Salary (income) and Dividends (income)
+    val foodParent = Account(book)
+    foodParent.accountType = Account.AccountType.EXPENSE
+    foodParent.accountName = "Food"
+    foodParent.currencyType = usd
+    foodParent.parentAccount = root
+    rootSubs.add(foodParent)
+    acctMap[foodParent.uuid] = foodParent
+
+    @Suppress("UNCHECKED_CAST")
+    val foodSubs = subAccountsField.get(foodParent) as MutableList<Account>
+
+    val dining = Account(book)
+    dining.accountType = Account.AccountType.EXPENSE
+    dining.accountName = "Dining"
+    dining.currencyType = usd
+    dining.parentAccount = foodParent
+    foodSubs.add(dining)
+    acctMap[dining.uuid] = dining
+
+    val foodGroceries = Account(book)
+    foodGroceries.accountType = Account.AccountType.EXPENSE
+    foodGroceries.accountName = "Market"
+    foodGroceries.currencyType = usd
+    foodGroceries.parentAccount = foodParent
+    foodSubs.add(foodGroceries)
+    acctMap[foodGroceries.uuid] = foodGroceries
+
+    val salary = Account(book)
+    salary.accountType = Account.AccountType.INCOME
+    salary.accountName = "Salary"
+    salary.currencyType = usd
+    salary.parentAccount = root
+    rootSubs.add(salary)
+    acctMap[salary.uuid] = salary
+
+    val divIncomeCat = Account(book)
+    divIncomeCat.accountType = Account.AccountType.INCOME
+    divIncomeCat.accountName = "Dividends"
+    divIncomeCat.currencyType = usd
+    divIncomeCat.parentAccount = root
+    rootSubs.add(divIncomeCat)
+    acctMap[divIncomeCat.uuid] = divIncomeCat
+
+    val creditCard = Account(book)
+    creditCard.accountType = Account.AccountType.CREDIT_CARD
+    creditCard.accountName = "Visa"
+    creditCard.currencyType = usd
+    creditCard.parentAccount = root
+    rootSubs.add(creditCard)
+    acctMap[creditCard.uuid] = creditCard
+
+    fun addExpenseOrIncome(
+        dateInt: Int,
+        acct: Account,
+        cat: Account,
+        desc: String,
+        splitValueMinor: Long,
+        parentTags: List<String> = emptyList(),
+        splitTags: List<String> = emptyList(),
+    ) {
+        val p =
+            ParentTxn.makeParentTxn(
+                book,
+                dateInt,
+                dateInt,
+                -1L,
+                "",
+                acct,
+                desc,
+                "",
+                -1L,
+                ParentTxn.STATUS_CLEARED,
+            )
+        if (parentTags.isNotEmpty()) p.keywords = parentTags
+        val s =
+            SplitTxn.makeSplitTxn(
+                p,
+                splitValueMinor,
+                splitValueMinor,
+                1.0,
+                cat,
+                "",
+                -1L,
+                ParentTxn.STATUS_CLEARED,
+            )
+        if (splitTags.isNotEmpty()) s.keywords = splitTags
+        p.addSplit(s)
+        book.transactionSet.addNewTxn(p)
+    }
+
+    // 2025 baseline spending & income
+    addExpenseOrIncome(20250615, checking, foodGroceries, "2025 Market", 10000L, parentTags = listOf("essential"))
+    addExpenseOrIncome(20250620, creditCard, dining, "2025 Bistro", 5000L)
+    addExpenseOrIncome(20250630, checking, salary, "2025 Paycheck", -100000L) // income split is negative
+
+    // 2026 spending (+20% on Market, plus one-off tagged expense, plus a refund, plus a CC payment transfer)
+    addExpenseOrIncome(20260615, checking, foodGroceries, "2026 Market", 15000L, parentTags = listOf("Essential"))
+    addExpenseOrIncome(20260616, checking, foodGroceries, "2026 Market Refund", -3000L) // net 2026 Market = $120.00
+    addExpenseOrIncome(20260620, creditCard, dining, "2026 Vacation Dinner", 20000L, splitTags = listOf("one-time", "trip"))
+    addExpenseOrIncome(20260630, checking, salary, "2026 Paycheck", -110000L)
+    // Transfer from Checking to Visa (should NOT show up in spending trends)
+    addExpenseOrIncome(20260625, checking, creditCard, "Visa Payment", 25000L)
+
+    // Test listTags
+    val tags = repo.listTags(minDateInt = 20250101, maxDateInt = 20261231)
+    check(tags.totalTags == 3) { "Expected 3 unique tags, got $tags" }
+    val essentialTag = tags.tags.first { it.tag.equals("essential", ignoreCase = true) }
+    check(essentialTag.transactionCount == 2) { "Expected essential count 2, got $essentialTag" }
+    check(essentialTag.firstDate == "2025-06-15" && essentialTag.lastDate == "2026-06-15")
+
+    // Test getTransactions tag filtering
+    val onlyOneTime =
+        repo.getTransactions(
+            accountId = null,
+            afterDateInt = 20250101,
+            beforeDateInt = 20261231,
+            includeTags = setOf("ONE-TIME"),
+        )
+    check(onlyOneTime.size == 1 && onlyOneTime[0].description == "2026 Vacation Dinner") {
+        "Expected 1 one-time txn, got $onlyOneTime"
+    }
+    val withoutOneTime =
+        repo.getTransactions(
+            accountId = null,
+            afterDateInt = 20260601,
+            beforeDateInt = 20260630,
+            excludeTags = setOf("one-time"),
+        )
+    check(withoutOneTime.none { it.description == "2026 Vacation Dinner" })
+
+    // Test getSpendingTrends (multi-year, exclude one-time, rollup_depth=1)
+    val trends =
+        repo.getSpendingTrends(
+            startDateInt = 20250101,
+            endDateInt = 20261231,
+            granularity = "year",
+            excludeTags = setOf("one-time"),
+            rollupDepth = 1,
+        )
+    check(trends.monthsCovered == 24.0) { "Expected 24.0 months covered, got ${trends.monthsCovered}" }
+    // Expenses without one-time: 2025 = $100 + $50 = $150; 2026 = ($150 - $30 refund) + $42.50 (Nov Organic Market) = $162.50 -> Total = $312.50
+    check(Math.abs(trends.summary.totalExpense - 312.50) < 0.01) {
+        "Expected totalExpense 312.50, got ${trends.summary.totalExpense}"
+    }
+    // Income: 2025 = $1000; 2026 = $1100 -> Total = $2100.00
+    check(Math.abs(trends.summary.totalIncome - 2100.00) < 0.01) {
+        "Expected totalIncome 2100.00, got ${trends.summary.totalIncome}"
+    }
+    check(trends.yearlySummary != null && trends.yearlySummary!!.size == 2)
+    val foodRollup =
+        trends.categories.firstOrNull { it.topLevelCategory == "Food" && it.type == "expense" }
+            ?: error("Food rollup not found in ${trends.categories}")
+    check(Math.abs(foodRollup.total - 270.00) < 0.01) { "Expected Food rollup 270.00, got $foodRollup" }
+    // 2025 Food = $150, 2026 Food (excl one-time) = $120 => YoY = -20.0%
+    check(foodRollup.yoyChangePercent == -20.0) { "Expected Food YoY -20.0%, got ${foodRollup.yoyChangePercent}" }
+
+    // Test getReminders
+    val reminderTxn =
+        ParentTxn.makeParentTxn(
+            book,
+            20261201,
+            20261201,
+            -1L,
+            "",
+            checking,
+            "Property Tax",
+            "Annual tax",
+            -1L,
+            ParentTxn.STATUS_UNRECONCILED,
+        )
+    reminderTxn.addSplit(
+        SplitTxn.makeSplitTxn(
+            reminderTxn,
+            600000L,
+            600000L,
+            1.0,
+            groceries,
+            "Annual tax",
+            -1L,
+            ParentTxn.STATUS_UNRECONCILED,
+        ),
+    )
+    val reminder = Reminder(book)
+    reminder.reminderType = Reminder.Type.TRANSACTION
+    reminder.description = "Property Tax"
+    reminder.initialDateInt = 20261201
+    reminder.repeatYearly = true
+    reminder.transaction = reminderTxn
+    book.reminders.addReminder(reminder)
+
+    val reminders = repo.getReminders(startDateInt = 20261122, endDateInt = 20271121)
+    check(reminders.summary.transactionReminders == 1) { "Expected 1 reminder, got $reminders" }
+    check(reminders.reminders[0].occurrencesInWindow == 1) { "Expected 1 occurrence, got ${reminders.reminders[0]}" }
+    check(reminders.reminders[0].upcomingDates == listOf("2026-12-01"))
+    check(Math.abs(reminders.summary.projectedExpenseTotal - 6000.0) < 0.01)
+
+    // Test getNetWorthHistory
+    val nwHist =
+        repo.getNetWorthHistory(
+            startDateInt = 20250601,
+            endDateInt = 20260630,
+            interval = "year",
+            includeAccounts = true,
+        )
+    check(nwHist.points.size == 2) { "Expected 2 yearly points, got ${nwHist.points}" }
+    check(nwHist.accounts != null && nwHist.accounts!!.isNotEmpty())
+    for (pt in nwHist.points) {
+        check(Math.abs((pt.assetsTotal + pt.liabilitiesTotal) - pt.netWorth) < 0.02) {
+            "Expected assets + liabilities == netWorth on $pt"
+        }
+    }
+
+    // Test getInvestmentIncome (dividend + reinvested dividend + buy & long-term sell realized gain)
+    val brokerage = Account(book)
+    brokerage.accountType = Account.AccountType.INVESTMENT
+    brokerage.accountName = "Vanguard Taxable"
+    brokerage.currencyType = usd
+    brokerage.parentAccount = root
+    rootSubs.add(brokerage)
+    acctMap[brokerage.uuid] = brokerage
+
+    @Suppress("UNCHECKED_CAST")
+    val brokSubs = subAccountsField.get(brokerage) as MutableList<Account>
+    val vtiAcct = Account(book)
+    vtiAcct.accountType = Account.AccountType.SECURITY
+    vtiAcct.accountName = "VTI"
+    vtiAcct.currencyType = vti
+    vtiAcct.parentAccount = brokerage
+    brokSubs.add(vtiAcct)
+    acctMap[vtiAcct.uuid] = vtiAcct
+
+    // Buy 10 shares of VTI @ $200 on 2024-01-10 ($2,000 cost basis)
+    val buyTxn = ParentTxn.makeParentTxn(book, 20240110, 20240110, -1L, "", brokerage, "Buy VTI", "", -1L, ParentTxn.STATUS_CLEARED)
+    InvestFields().apply {
+        setFieldStatus(InvestTxnType.BUY, buyTxn)
+        date = 20240110
+        taxDate = 20240110
+        security = vtiAcct
+        shares = 100000L // 10.0000 shares (4 decimal places)
+        price = 1.0 / 200.0
+        amount = 200000L // $2,000.00
+        fee = 0L
+        storeFields(buyTxn)
+    }
+    book.transactionSet.addNewTxn(buyTxn)
+
+    // Cash Dividend $150 on 2026-03-15
+    val divTxn = ParentTxn.makeParentTxn(book, 20260315, 20260315, -1L, "", brokerage, "VTI Div", "", -1L, ParentTxn.STATUS_CLEARED)
+    InvestFields().apply {
+        setFieldStatus(InvestTxnType.DIVIDEND, divTxn)
+        date = 20260315
+        taxDate = 20260315
+        security = vtiAcct
+        category = divIncomeCat
+        amount = 15000L // $150.00
+        storeFields(divTxn)
+    }
+    book.transactionSet.addNewTxn(divTxn)
+
+    // Reinvested Dividend $100 on 2026-06-15
+    val divReinvTxn = ParentTxn.makeParentTxn(book, 20260615, 20260615, -1L, "", brokerage, "VTI Div Reinv", "", -1L, ParentTxn.STATUS_CLEARED)
+    InvestFields().apply {
+        setFieldStatus(InvestTxnType.DIVIDEND_REINVEST, divReinvTxn)
+        date = 20260615
+        taxDate = 20260615
+        security = vtiAcct
+        category = divIncomeCat
+        shares = 3333L // 0.3333 shares
+        price = 1.0 / 300.0
+        amount = 10000L // $100.00
+        storeFields(divReinvTxn)
+    }
+    book.transactionSet.addNewTxn(divReinvTxn)
+
+    // Long-term Sale of 5 shares @ $300 on 2026-09-15 ($1,500 proceeds - $1,000 basis = $500 LT gain)
+    val sellTxn = ParentTxn.makeParentTxn(book, 20260915, 20260915, -1L, "", brokerage, "Sell VTI", "", -1L, ParentTxn.STATUS_CLEARED)
+    InvestFields().apply {
+        setFieldStatus(InvestTxnType.SELL, sellTxn)
+        date = 20260915
+        taxDate = 20260915
+        security = vtiAcct
+        shares = 50000L // 5.0000 shares
+        price = 1.0 / 300.0
+        amount = 150000L // $1,500.00
+        fee = 0L
+        storeFields(sellTxn)
+    }
+    book.transactionSet.addNewTxn(sellTxn)
+
+    val invIncome =
+        repo.getInvestmentIncome(
+            startDateInt = 20260101,
+            endDateInt = 20261231,
+            granularity = "year",
+            includeRealizedGains = true,
+            includeTransactions = true,
+        )
+    check(Math.abs(invIncome.summary.dividendsCash - 150.0) < 0.01) {
+        "Expected dividendsCash 150.0, got ${invIncome.summary}"
+    }
+    check(Math.abs(invIncome.summary.dividendsReinvested - 100.0) < 0.01) {
+        "Expected dividendsReinvested 100.0, got ${invIncome.summary}"
+    }
+    check(Math.abs(invIncome.summary.totalDividends - 250.0) < 0.01)
+    check(Math.abs(invIncome.summary.totalProceeds - 1500.0) < 0.01) {
+        "Expected totalProceeds 1500.0, got ${invIncome.summary}"
+    }
+    // Average cost basis includes the 10-share buy ($2,000) + 0.3333-share reinvested dividend ($100) = $2,100 / 10.3333 * 5 = $1,016.13
+    check(Math.abs(invIncome.summary.totalCostBasis - 1016.13) < 0.05) {
+        "Expected totalCostBasis ~1016.13, got ${invIncome.summary}"
+    }
+    check(Math.abs(invIncome.summary.realizedLongTermGain - 483.87) < 0.05) {
+        "Expected realizedLongTermGain ~483.87, got ${invIncome.summary}"
+    }
+    check(invIncome.bySecurity.any { it.ticker == "VTI" })
+    check(invIncome.events != null && invIncome.events!!.size == 3)
 }
 
 private fun setAccountBalances(
@@ -442,6 +831,8 @@ private class FakeAccountRepository : AccountRepository {
     var lastAccountFilter: AccountFilter? = null
     var lastTxnAccountId: String? = "unset"
     var lastTxnCategoryId: String? = null
+    var lastTxnIncludeTags: Set<String>? = null
+    var lastTxnExcludeTags: Set<String>? = null
     var lastTxnLimit: Int? = null
     val createdTransactions = mutableListOf<TransactionModel>()
 
@@ -501,10 +892,14 @@ private class FakeAccountRepository : AccountRepository {
         isUnconfirmed: Boolean?,
         categoryId: String?,
         includeSubaccounts: Boolean,
+        includeTags: Set<String>?,
+        excludeTags: Set<String>?,
         limit: Int?,
     ): List<TransactionModel> {
         lastTxnAccountId = accountId
         lastTxnCategoryId = categoryId
+        lastTxnIncludeTags = includeTags
+        lastTxnExcludeTags = excludeTags
         lastTxnLimit = limit
         return listOf(
             TransactionModel(
@@ -635,6 +1030,316 @@ private class FakeAccountRepository : AccountRepository {
                         price = 240.0,
                     ),
                 ),
+        )
+
+    override fun listTags(
+        minDateInt: Int?,
+        maxDateInt: Int?,
+    ): TagsResponseModel =
+        TagsResponseModel(
+            totalTags = 2,
+            tags =
+                listOf(
+                    TagSummaryModel("food", 14, "2026-01-05", "2026-11-21"),
+                    TagSummaryModel("one-time", 2, "2026-04-10", "2026-08-18"),
+                ),
+        )
+
+    override fun getSpendingTrends(
+        startDateInt: Int,
+        endDateInt: Int,
+        granularity: String,
+        type: String,
+        categoryIds: Set<String>?,
+        accountIds: Set<String>?,
+        includeTags: Set<String>?,
+        excludeTags: Set<String>?,
+        rollupDepth: Int?,
+        includeUnconfirmed: Boolean,
+        useTaxDate: Boolean,
+        topNCategories: Int?,
+    ): SpendingTrendsResponseModel =
+        SpendingTrendsResponseModel(
+            startDate = formatDateInt(startDateInt),
+            endDate = formatDateInt(endDateInt),
+            granularity = granularity,
+            baseCurrency = "USD",
+            periodCount = 2,
+            monthsCovered = 24.0,
+            summary =
+                SpendingTrendsSummaryModel(
+                    totalIncome = 120000.0,
+                    totalExpense = 48000.0,
+                    netCashFlow = 72000.0,
+                    savingsRatePercent = 60.0,
+                    avgMonthlyIncome = 5000.0,
+                    avgMonthlyExpense = 2000.0,
+                    avgMonthlyNet = 3000.0,
+                    transactionCount = 240,
+                ),
+            periods =
+                listOf(
+                    SpendingPeriodModel("2025", 58000.0, 23000.0, 35000.0, 118),
+                    SpendingPeriodModel("2026", 62000.0, 25000.0, 37000.0, 122),
+                ),
+            yearlySummary =
+                listOf(
+                    SpendingYearSummaryModel(2025, 58000.0, 23000.0, 35000.0, null, null, 118),
+                    SpendingYearSummaryModel(2026, 62000.0, 25000.0, 37000.0, 8.7, 6.9, 122),
+                ),
+            categories =
+                listOf(
+                    SpendingCategoryTrendModel(
+                        categoryId = "cat-1",
+                        categoryName = "Food",
+                        topLevelCategory = "Food",
+                        type = "expense",
+                        total = 48000.0,
+                        monthlyAverage = 2000.0,
+                        periodAverage = 24000.0,
+                        shareOfTypePercent = 100.0,
+                        transactionCount = 216,
+                        minPeriod = 23000.0,
+                        maxPeriod = 25000.0,
+                        yoyChangePercent = 8.7,
+                        byPeriod = mapOf("2025" to 23000.0, "2026" to 25000.0),
+                    ),
+                    SpendingCategoryTrendModel(
+                        categoryId = "cat-inc-1",
+                        categoryName = "Salary",
+                        topLevelCategory = "Salary",
+                        type = "income",
+                        total = 120000.0,
+                        monthlyAverage = 5000.0,
+                        periodAverage = 60000.0,
+                        shareOfTypePercent = 100.0,
+                        transactionCount = 24,
+                        minPeriod = 58000.0,
+                        maxPeriod = 62000.0,
+                        yoyChangePercent = 6.9,
+                        byPeriod = mapOf("2025" to 58000.0, "2026" to 62000.0),
+                    ),
+                ),
+        )
+
+    override fun getReminders(
+        startDateInt: Int,
+        endDateInt: Int,
+        includeNotes: Boolean,
+        includeExpired: Boolean,
+        accountId: String?,
+    ): RemindersResponseModel =
+        RemindersResponseModel(
+            startDate = formatDateInt(startDateInt),
+            endDate = formatDateInt(endDateInt),
+            baseCurrency = "USD",
+            summary =
+                RemindersSummaryModel(
+                    totalReminders = 1,
+                    transactionReminders = 1,
+                    noteReminders = 0,
+                    projectedIncomeTotal = 0.0,
+                    projectedExpenseTotal = 1800.0,
+                    projectedTransferTotal = 0.0,
+                    projectedNetCashFlow = -1800.0,
+                ),
+            byCategory =
+                listOf(
+                    ReminderCategoryForecastModel("cat-util", "Utilities", "expense", 1800.0, 12),
+                ),
+            reminders =
+                listOf(
+                    ReminderModel(
+                        id = "rem-1",
+                        description = "Electric Bill",
+                        reminderType = "transaction",
+                        schedule = "monthly (day 1)",
+                        initialDate = "2025-01-01",
+                        nextDueDate = "2026-12-01",
+                        autoCommitDays = 0,
+                        isLoanReminder = false,
+                        accountId = "acct-1",
+                        accountName = "Checking",
+                        currencyCode = "USD",
+                        amountNative = -150.0,
+                        amountBase = -150.0,
+                        flowType = "expense",
+                        splits = listOf(ReminderSplitModel("cat-util", "Utilities", "expense", 150.0)),
+                        occurrencesInWindow = 12,
+                        upcomingDates =
+                            listOf(
+                                "2026-12-01",
+                                "2027-01-01",
+                                "2027-02-01",
+                                "2027-03-01",
+                                "2027-04-01",
+                                "2027-05-01",
+                                "2027-06-01",
+                                "2027-07-01",
+                                "2027-08-01",
+                                "2027-09-01",
+                                "2027-10-01",
+                                "2027-11-01",
+                            ),
+                        projectedTotalBase = -1800.0,
+                    ),
+                ),
+        )
+
+    override fun getNetWorthHistory(
+        startDateInt: Int,
+        endDateInt: Int,
+        interval: String,
+        accountIds: Set<String>?,
+        includeAccounts: Boolean,
+        clearedOnly: Boolean,
+        ignoreNetWorthFlags: Boolean,
+        excludeChildrenOfExcludedParents: Boolean,
+    ): NetWorthHistoryResponseModel =
+        NetWorthHistoryResponseModel(
+            startDate = formatDateInt(startDateInt),
+            endDate = formatDateInt(endDateInt),
+            interval = interval,
+            baseCurrency = "USD",
+            summary =
+                NetWorthHistorySummaryModel(
+                    pointCount = 2,
+                    startNetWorth = 220000.0,
+                    endNetWorth = 250000.75,
+                    absoluteChange = 30000.75,
+                    percentChange = 13.64,
+                    minNetWorth = 220000.0,
+                    minDate = "2026-03-31",
+                    maxNetWorth = 250000.75,
+                    maxDate = "2026-11-22",
+                ),
+            points =
+                listOf(
+                    NetWorthHistoryPointModel(
+                        date = "2026-03-31",
+                        netWorth = 220000.0,
+                        assetsTotal = 225000.0,
+                        liabilitiesTotal = -5000.0,
+                        byType = mapOf("bank" to 25000.0, "credit_card" to -5000.0, "investment" to 200000.0),
+                    ),
+                    NetWorthHistoryPointModel(
+                        date = "2026-11-22",
+                        netWorth = 250000.75,
+                        assetsTotal = 252000.75,
+                        liabilitiesTotal = -2000.0,
+                        byType = mapOf("bank" to 22000.75, "credit_card" to -2000.0, "investment" to 230000.0),
+                    ),
+                ),
+            accounts =
+                if (includeAccounts) {
+                    listOf(
+                        AccountBalanceSeriesModel(
+                            accountId = "acct-1",
+                            accountName = "Checking",
+                            type = "bank",
+                            balances = mapOf("2026-03-31" to 25000.0, "2026-11-22" to 22000.75),
+                        ),
+                    )
+                } else {
+                    null
+                },
+        )
+
+    override fun getInvestmentIncome(
+        startDateInt: Int,
+        endDateInt: Int,
+        granularity: String,
+        accountIds: Set<String>?,
+        includeRealizedGains: Boolean,
+        includeTransactions: Boolean,
+    ): InvestmentIncomeResponseModel =
+        InvestmentIncomeResponseModel(
+            startDate = formatDateInt(startDateInt),
+            endDate = formatDateInt(endDateInt),
+            granularity = granularity,
+            baseCurrency = "USD",
+            summary =
+                InvestmentIncomeSummaryModel(
+                    dividendsCash = 1200.0,
+                    dividendsReinvested = 600.0,
+                    totalDividends = 1800.0,
+                    miscIncome = 200.0,
+                    investmentExpenses = 50.0,
+                    netInvestmentIncome = 1950.0,
+                    realizedShortTermGain = 0.0,
+                    realizedLongTermGain = 2500.0,
+                    realizedTotalGain = 2500.0,
+                    totalProceeds = 10000.0,
+                    totalCostBasis = 7500.0,
+                    totalTaxableInvestmentReturn = 4450.0,
+                    incomeEventCount = 4,
+                    saleEventCount = 1,
+                ),
+            periods =
+                listOf(
+                    InvestmentIncomePeriodModel(
+                        period = "2026",
+                        dividendsCash = 1200.0,
+                        dividendsReinvested = 600.0,
+                        miscIncome = 200.0,
+                        investmentExpenses = 50.0,
+                        netInvestmentIncome = 1950.0,
+                        realizedShortTermGain = 0.0,
+                        realizedLongTermGain = 2500.0,
+                        realizedTotalGain = 2500.0,
+                    ),
+                ),
+            byAccount =
+                listOf(
+                    InvestmentIncomeAccountModel(
+                        accountId = "inv-1",
+                        accountName = "Vanguard Brokerage",
+                        dividendsCash = 1200.0,
+                        dividendsReinvested = 600.0,
+                        miscIncome = 200.0,
+                        investmentExpenses = 50.0,
+                        netInvestmentIncome = 1950.0,
+                        realizedShortTermGain = 0.0,
+                        realizedLongTermGain = 2500.0,
+                        realizedTotalGain = 2500.0,
+                    ),
+                ),
+            bySecurity =
+                listOf(
+                    InvestmentIncomeSecurityModel(
+                        securityId = "VTI-ID",
+                        ticker = "VTI",
+                        securityName = "Vanguard Total Stock Market ETF",
+                        dividendsCash = 1200.0,
+                        dividendsReinvested = 600.0,
+                        miscIncome = 200.0,
+                        realizedShortTermGain = 0.0,
+                        realizedLongTermGain = 2500.0,
+                        realizedTotalGain = 2500.0,
+                    ),
+                ),
+            events =
+                if (includeTransactions) {
+                    listOf(
+                        InvestmentIncomeEventModel(
+                            date = "2026-09-15",
+                            accountId = "inv-1",
+                            accountName = "Vanguard Brokerage",
+                            eventType = "realized_gain",
+                            securityId = "VTI-ID",
+                            ticker = "VTI",
+                            securityName = "Vanguard Total Stock Market ETF",
+                            description = "Sell VTI",
+                            proceedsBase = 10000.0,
+                            costBasisBase = 7500.0,
+                            shortTermGainBase = 0.0,
+                            longTermGainBase = 2500.0,
+                            realizedGainBase = 2500.0,
+                        ),
+                    )
+                } else {
+                    null
+                },
         )
 
     override fun getAccountHierarchy(): AccountHierarchyNode =

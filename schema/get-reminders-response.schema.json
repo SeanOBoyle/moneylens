@@ -1,0 +1,103 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://moneylens.bergman.house/schema/get-reminders-response.json",
+    "title": "GetRemindersResponse",
+    "type": "object",
+    "properties": {
+        "start_date": { "type": "string" },
+        "end_date": { "type": "string" },
+        "base_currency": { "type": "string" },
+        "summary": {
+            "type": "object",
+            "properties": {
+                "total_reminders": { "type": "integer" },
+                "transaction_reminders": { "type": "integer" },
+                "note_reminders": { "type": "integer" },
+                "projected_income_total": { "type": "number" },
+                "projected_expense_total": { "type": "number" },
+                "projected_transfer_total": { "type": "number" },
+                "projected_net_cash_flow": { "type": "number" }
+            },
+            "required": [
+                "total_reminders",
+                "transaction_reminders",
+                "note_reminders",
+                "projected_income_total",
+                "projected_expense_total",
+                "projected_transfer_total",
+                "projected_net_cash_flow"
+            ]
+        },
+        "by_category": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "category_id": { "type": "string" },
+                    "category_name": { "type": "string" },
+                    "type": { "type": "string", "enum": ["expense", "income", "transfer"] },
+                    "projected_total_base": { "type": "number" },
+                    "occurrences_in_window": { "type": "integer" }
+                },
+                "required": ["category_id", "category_name", "type", "projected_total_base", "occurrences_in_window"]
+            }
+        },
+        "reminders": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string" },
+                    "description": { "type": "string" },
+                    "reminder_type": { "type": "string", "enum": ["transaction", "note"] },
+                    "memo": { "type": "string" },
+                    "schedule": { "type": "string" },
+                    "initial_date": { "type": "string" },
+                    "last_date": { "type": "string" },
+                    "last_acknowledged_date": { "type": "string" },
+                    "next_due_date": { "type": "string" },
+                    "auto_commit_days": { "type": "integer" },
+                    "is_loan_reminder": { "type": "boolean" },
+                    "account_id": { "type": "string" },
+                    "account_name": { "type": "string" },
+                    "currency_code": { "type": "string" },
+                    "amount_native": { "type": "number" },
+                    "amount_base": { "type": "number" },
+                    "flow_type": { "type": "string", "enum": ["expense", "income", "transfer", "mixed"] },
+                    "splits": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "category_id": { "type": "string" },
+                                "category_name": { "type": "string" },
+                                "category_type": { "type": "string" },
+                                "amount_base": { "type": "number" },
+                                "memo": { "type": "string" }
+                            },
+                            "required": ["category_id", "category_name", "category_type", "amount_base"]
+                        }
+                    },
+                    "occurrences_in_window": { "type": "integer" },
+                    "upcoming_dates": {
+                        "type": "array",
+                        "items": { "type": "string" }
+                    },
+                    "projected_total_base": { "type": "number" }
+                },
+                "required": [
+                    "id",
+                    "description",
+                    "reminder_type",
+                    "schedule",
+                    "initial_date",
+                    "auto_commit_days",
+                    "is_loan_reminder",
+                    "occurrences_in_window",
+                    "upcoming_dates"
+                ]
+            }
+        }
+    },
+    "required": ["start_date", "end_date", "base_currency", "summary", "by_category", "reminders"]
+}

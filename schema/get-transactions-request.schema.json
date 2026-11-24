@@ -35,6 +35,20 @@
             "type": "boolean",
             "description": "If specified, filter transactions by unconfirmed status (true for unconfirmed only, false for confirmed only)."
         },
+        "include_tags": {
+            "type": "array",
+            "items": {
+                "type": "string"
+            },
+            "description": "Optional list of tags (case-insensitive). Returns only transactions that have at least one matching tag on the transaction or any split."
+        },
+        "exclude_tags": {
+            "type": "array",
+            "items": {
+                "type": "string"
+            },
+            "description": "Optional list of tags (case-insensitive). Excludes transactions that have any matching tag on the transaction or any split."
+        },
         "limit": {
             "type": "integer",
             "minimum": 1,

@@ -1,0 +1,38 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://moneylens.bergman.house/schema/list-tags-response.json",
+    "title": "ListTagsResponse",
+    "type": "object",
+    "properties": {
+        "total_tags": {
+            "type": "integer",
+            "description": "Total number of distinct tags found"
+        },
+        "tags": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "tag": {
+                        "type": "string",
+                        "description": "Tag name"
+                    },
+                    "transaction_count": {
+                        "type": "integer",
+                        "description": "Number of transactions using this tag (on parent or any split)"
+                    },
+                    "first_date": {
+                        "type": "string",
+                        "description": "Earliest transaction date (YYYY-MM-DD) using this tag"
+                    },
+                    "last_date": {
+                        "type": "string",
+                        "description": "Most recent transaction date (YYYY-MM-DD) using this tag"
+                    }
+                },
+                "required": ["tag", "transaction_count"]
+            }
+        }
+    },
+    "required": ["total_tags", "tags"]
+}

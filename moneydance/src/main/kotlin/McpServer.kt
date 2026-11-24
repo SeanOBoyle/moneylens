@@ -6,14 +6,19 @@ import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.moneydance.modules.features.moneylens.resources.MoneydanceResources
 import com.moneydance.modules.features.moneylens.tools.CreateTransactionsTool
 import com.moneydance.modules.features.moneylens.tools.GetCurrenciesTool
+import com.moneydance.modules.features.moneylens.tools.GetInvestmentIncomeTool
 import com.moneydance.modules.features.moneylens.tools.GetInvestmentsTool
+import com.moneydance.modules.features.moneylens.tools.GetNetWorthHistoryTool
 import com.moneydance.modules.features.moneylens.tools.GetNetWorthTool
+import com.moneydance.modules.features.moneylens.tools.GetRemindersTool
 import com.moneydance.modules.features.moneylens.tools.GetSecurityPerformanceTool
 import com.moneydance.modules.features.moneylens.tools.GetSecurityPricesTool
+import com.moneydance.modules.features.moneylens.tools.GetSpendingTrendsTool
 import com.moneydance.modules.features.moneylens.tools.GetTransactionsTool
 import com.moneydance.modules.features.moneylens.tools.HelloTool
 import com.moneydance.modules.features.moneylens.tools.ListAccountsTool
 import com.moneydance.modules.features.moneylens.tools.ListCategoriesTool
+import com.moneydance.modules.features.moneylens.tools.ListTagsTool
 import com.moneydance.modules.features.moneylens.tools.PingTool
 import io.modelcontextprotocol.json.jackson2.JacksonMcpJsonMapper
 import io.modelcontextprotocol.json.schema.jackson2.DefaultJsonSchemaValidator
@@ -58,10 +63,15 @@ class McpServer(
         val getTransactionsTool = GetTransactionsTool(accountRepository, jsonObjectMapper).spec
         val createTransactionsTool = CreateTransactionsTool(accountRepository, jsonObjectMapper).spec
         val getNetWorthTool = GetNetWorthTool(accountRepository, jsonObjectMapper).spec
+        val getNetWorthHistoryTool = GetNetWorthHistoryTool(accountRepository, jsonObjectMapper).spec
         val getCurrenciesTool = GetCurrenciesTool(accountRepository, jsonObjectMapper).spec
         val getInvestmentsTool = GetInvestmentsTool(accountRepository, jsonObjectMapper).spec
+        val getInvestmentIncomeTool = GetInvestmentIncomeTool(accountRepository, jsonObjectMapper).spec
         val getSecurityPricesTool = GetSecurityPricesTool(accountRepository, jsonObjectMapper).spec
         val getSecurityPerformanceTool = GetSecurityPerformanceTool(accountRepository, jsonObjectMapper).spec
+        val listTagsTool = ListTagsTool(accountRepository, jsonObjectMapper).spec
+        val getSpendingTrendsTool = GetSpendingTrendsTool(accountRepository, jsonObjectMapper).spec
+        val getRemindersTool = GetRemindersTool(accountRepository, jsonObjectMapper).spec
         val resources = MoneydanceResources(accountRepository, jsonObjectMapper).specifications
 
         mcpSyncServer =
@@ -81,11 +91,16 @@ class McpServer(
                     pingTool,
                     listAccountsTool,
                     listCategoriesTool,
+                    listTagsTool,
                     getTransactionsTool,
                     createTransactionsTool,
+                    getSpendingTrendsTool,
+                    getRemindersTool,
                     getNetWorthTool,
+                    getNetWorthHistoryTool,
                     getCurrenciesTool,
                     getInvestmentsTool,
+                    getInvestmentIncomeTool,
                     getSecurityPricesTool,
                     getSecurityPerformanceTool,
                 ).resources(resources)
@@ -126,7 +141,7 @@ class McpServer(
     }
 
     companion object {
-        const val SERVER_VERSION = "0.2.0"
+        const val SERVER_VERSION = "0.3.0"
     }
 }
 
