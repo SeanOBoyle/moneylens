@@ -82,12 +82,13 @@ The built extension is generated at `bazel-bin/moneydance/moneylens.mxt` (and co
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for Nix build instructions and style guidelines.
 
-## Installing in Moneydance
+## Installing & Running in Moneydance
 
 1. Open **Moneydance** and go to **Extensions → Manage Extensions**.
 2. Click **Add From File...** and select `dist/moneylens.mxt` (or `bazel-bin/moneydance/moneylens.mxt`).
 3. Accept the test-key / unsigned extension warning when prompted.
 4. Restart Moneydance if upgrading an existing Money Lens installation so the new version loads.
+5. **Start / Stop the MCP server:** For privacy, the MCP server **defaults to stopped** each time Moneydance launches. Open **Extensions → Money Lens** to view status and click **Start MCP Server** or **Stop MCP Server**. The server also stops automatically when you close your data file or quit Moneydance.
 
 ## MCP Client Configuration
 

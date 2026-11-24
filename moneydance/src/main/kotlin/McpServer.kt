@@ -39,109 +39,141 @@ import io.modelcontextprotocol.server.McpServer as McpServerFactory
 
 class McpServer(
     private val accountRepository: AccountRepository,
-    private val port: Int = 51234,
+    val port: Int = 51234,
 ) {
+    private val lifecycleLock = Any()
     private var jettyServer: Server? = null
     private var mcpSyncServer: McpSyncServer? = null
 
+    @Volatile
+    var isRunning: Boolean = false
+        private set
+
+    val endpointUrl: String
+        get() = "http://127.0.0.1:$port/mcp"
+
     fun start() {
-        val jsonObjectMapper =
-            ObjectMapper()
-                .registerKotlinModule()
-                .setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
+        synchronized(lifecycleLock) {
+            if (isRunning) return
 
-        val transportProvider =
-            HttpServletStreamableServerTransportProvider
-                .builder()
-                .jsonMapper(JacksonMcpJsonMapper(jsonObjectMapper))
-                .mcpEndpoint("/mcp")
-                .build()
+            val jsonObjectMapper =
+                ObjectMapper()
+                    .registerKotlinModule()
+                    .setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
 
-        val pingTool = PingTool(accountRepository, jsonObjectMapper, SERVER_VERSION).spec
-        val listAccountsTool = ListAccountsTool(accountRepository, jsonObjectMapper).spec
-        val listCategoriesTool = ListCategoriesTool(accountRepository, jsonObjectMapper).spec
-        val getTransactionsTool = GetTransactionsTool(accountRepository, jsonObjectMapper).spec
-        val createTransactionsTool = CreateTransactionsTool(accountRepository, jsonObjectMapper).spec
-        val getNetWorthTool = GetNetWorthTool(accountRepository, jsonObjectMapper).spec
-        val getNetWorthHistoryTool = GetNetWorthHistoryTool(accountRepository, jsonObjectMapper).spec
-        val getCurrenciesTool = GetCurrenciesTool(accountRepository, jsonObjectMapper).spec
-        val getInvestmentsTool = GetInvestmentsTool(accountRepository, jsonObjectMapper).spec
-        val getInvestmentIncomeTool = GetInvestmentIncomeTool(accountRepository, jsonObjectMapper).spec
-        val getSecurityPricesTool = GetSecurityPricesTool(accountRepository, jsonObjectMapper).spec
-        val getSecurityPerformanceTool = GetSecurityPerformanceTool(accountRepository, jsonObjectMapper).spec
-        val listTagsTool = ListTagsTool(accountRepository, jsonObjectMapper).spec
-        val getSpendingTrendsTool = GetSpendingTrendsTool(accountRepository, jsonObjectMapper).spec
-        val getRemindersTool = GetRemindersTool(accountRepository, jsonObjectMapper).spec
-        val resources = MoneydanceResources(accountRepository, jsonObjectMapper).specifications
+            val transportProvider =
+                HttpServletStreamableServerTransportProvider
+                    .builder()
+                    .jsonMapper(JacksonMcpJsonMapper(jsonObjectMapper))
+                    .mcpEndpoint("/mcp")
+                    .build()
 
-        mcpSyncServer =
-            McpServerFactory
-                .sync(transportProvider)
-                .serverInfo("moneylens", SERVER_VERSION)
-                .capabilities(
-                    McpSchema.ServerCapabilities
-                        .builder()
-                        .tools(true)
-                        .resources(false, false)
-                        .build(),
-                ).jsonMapper(JacksonMcpJsonMapper(jsonObjectMapper))
-                .jsonSchemaValidator(DefaultJsonSchemaValidator(jsonObjectMapper))
-                .tools(
-                    HelloTool.specification,
-                    pingTool,
-                    listAccountsTool,
-                    listCategoriesTool,
-                    listTagsTool,
-                    getTransactionsTool,
-                    createTransactionsTool,
-                    getSpendingTrendsTool,
-                    getRemindersTool,
-                    getNetWorthTool,
-                    getNetWorthHistoryTool,
-                    getCurrenciesTool,
-                    getInvestmentsTool,
-                    getInvestmentIncomeTool,
-                    getSecurityPricesTool,
-                    getSecurityPerformanceTool,
-                ).resources(resources)
-                .build()
+            val pingTool = PingTool(accountRepository, jsonObjectMapper, SERVER_VERSION).spec
+            val listAccountsTool = ListAccountsTool(accountRepository, jsonObjectMapper).spec
+            val listCategoriesTool = ListCategoriesTool(accountRepository, jsonObjectMapper).spec
+            val getTransactionsTool = GetTransactionsTool(accountRepository, jsonObjectMapper).spec
+            val createTransactionsTool = CreateTransactionsTool(accountRepository, jsonObjectMapper).spec
+            val getNetWorthTool = GetNetWorthTool(accountRepository, jsonObjectMapper).spec
+            val getNetWorthHistoryTool = GetNetWorthHistoryTool(accountRepository, jsonObjectMapper).spec
+            val getCurrenciesTool = GetCurrenciesTool(accountRepository, jsonObjectMapper).spec
+            val getInvestmentsTool = GetInvestmentsTool(accountRepository, jsonObjectMapper).spec
+            val getInvestmentIncomeTool = GetInvestmentIncomeTool(accountRepository, jsonObjectMapper).spec
+            val getSecurityPricesTool = GetSecurityPricesTool(accountRepository, jsonObjectMapper).spec
+            val getSecurityPerformanceTool = GetSecurityPerformanceTool(accountRepository, jsonObjectMapper).spec
+            val listTagsTool = ListTagsTool(accountRepository, jsonObjectMapper).spec
+            val getSpendingTrendsTool = GetSpendingTrendsTool(accountRepository, jsonObjectMapper).spec
+            val getRemindersTool = GetRemindersTool(accountRepository, jsonObjectMapper).spec
+            val resources = MoneydanceResources(accountRepository, jsonObjectMapper).specifications
 
-        val flushingServlet = PreambleFlushingMcpServlet(transportProvider)
-        jettyServer =
-            Server().apply {
-                stopTimeout = 3.seconds.inWholeMilliseconds
-                addConnector(
-                    ServerConnector(this).apply {
-                        host = "127.0.0.1"
-                        port = this@McpServer.port
-                    },
-                )
-                handler =
-                    ServletContextHandler().apply {
-                        addServlet(
-                            ServletHolder(flushingServlet).apply {
-                                isAsyncSupported = true
+            var createdMcpServer: McpSyncServer? = null
+            var createdJettyServer: Server? = null
+            try {
+                createdMcpServer =
+                    McpServerFactory
+                        .sync(transportProvider)
+                        .serverInfo("moneylens", SERVER_VERSION)
+                        .capabilities(
+                            McpSchema.ServerCapabilities
+                                .builder()
+                                .tools(true)
+                                .resources(false, false)
+                                .build(),
+                        ).jsonMapper(JacksonMcpJsonMapper(jsonObjectMapper))
+                        .jsonSchemaValidator(DefaultJsonSchemaValidator(jsonObjectMapper))
+                        .tools(
+                            HelloTool.specification,
+                            pingTool,
+                            listAccountsTool,
+                            listCategoriesTool,
+                            listTagsTool,
+                            getTransactionsTool,
+                            createTransactionsTool,
+                            getSpendingTrendsTool,
+                            getRemindersTool,
+                            getNetWorthTool,
+                            getNetWorthHistoryTool,
+                            getCurrenciesTool,
+                            getInvestmentsTool,
+                            getInvestmentIncomeTool,
+                            getSecurityPricesTool,
+                            getSecurityPerformanceTool,
+                        ).resources(resources)
+                        .build()
+
+                val flushingServlet = PreambleFlushingMcpServlet(transportProvider)
+                createdJettyServer =
+                    Server().apply {
+                        stopTimeout = 3.seconds.inWholeMilliseconds
+                        addConnector(
+                            ServerConnector(this).apply {
+                                host = "127.0.0.1"
+                                port = this@McpServer.port
                             },
-                            "/*",
                         )
+                        handler =
+                            ServletContextHandler().apply {
+                                addServlet(
+                                    ServletHolder(flushingServlet).apply {
+                                        isAsyncSupported = true
+                                    },
+                                    "/*",
+                                )
+                            }
+                        start()
                     }
-                start()
-            }
 
-        System.err.println("MCP server started on http://127.0.0.1:$port/mcp")
+                mcpSyncServer = createdMcpServer
+                jettyServer = createdJettyServer
+                isRunning = true
+                System.err.println("MCP server started on $endpointUrl")
+            } catch (e: Exception) {
+                runCatching { createdMcpServer?.close() }
+                runCatching { createdJettyServer?.stop() }
+                runCatching { createdJettyServer?.destroy() }
+                mcpSyncServer = null
+                jettyServer = null
+                isRunning = false
+                throw e
+            }
+        }
     }
 
     fun stop() {
-        mcpSyncServer?.close()
-        jettyServer?.stop()
-        jettyServer?.join()
-        jettyServer?.destroy()
-        mcpSyncServer = null
-        jettyServer = null
+        synchronized(lifecycleLock) {
+            if (!isRunning && jettyServer == null && mcpSyncServer == null) return
+            runCatching { mcpSyncServer?.close() }
+            runCatching { jettyServer?.stop() }
+            runCatching { jettyServer?.join() }
+            runCatching { jettyServer?.destroy() }
+            mcpSyncServer = null
+            jettyServer = null
+            isRunning = false
+            System.err.println("MCP server stopped ($endpointUrl)")
+        }
     }
 
     companion object {
-        const val SERVER_VERSION = "0.3.0"
+        const val SERVER_VERSION = "0.4.0"
     }
 }
 

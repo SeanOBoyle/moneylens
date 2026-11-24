@@ -18,6 +18,7 @@ import java.net.http.HttpResponse
 
 fun main() {
     testEndToEndMcpServer()
+    testStartStopRestartLifecycle()
     testNullBookHandling()
     val hasFullRuntime =
         try {
@@ -34,6 +35,53 @@ fun main() {
     }
 }
 
+private fun testStartStopRestartLifecycle() {
+    val port = ServerSocket(0).use { it.localPort }
+    val fakeRepo = FakeAccountRepository()
+    val server = McpServer(fakeRepo, port = port)
+
+    // Defaults to stopped
+    check(!server.isRunning) { "Server should start stopped" }
+    // Idempotent stop while stopped
+    server.stop()
+    check(!server.isRunning)
+
+    try {
+        server.start()
+        check(server.isRunning) { "Server should be running after start()" }
+        // Idempotent start while already running
+        server.start()
+        check(server.isRunning)
+
+        // Stop and verify idempotency
+        server.stop()
+        check(!server.isRunning) { "Server should be stopped after stop()" }
+        server.stop()
+        check(!server.isRunning)
+
+        // Restart cleanly on the same port and serve an initialize request
+        server.start()
+        check(server.isRunning) { "Server should restart cleanly" }
+
+        val client = HttpClient.newHttpClient()
+        val req =
+            HttpRequest
+                .newBuilder(URI.create(server.endpointUrl))
+                .header("Content-Type", "application/json")
+                .header("Accept", "application/json, text/event-stream")
+                .POST(
+                    HttpRequest.BodyPublishers.ofString(
+                        """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"lifecycle-test","version":"1.0"}}}""",
+                    ),
+                ).build()
+        val res = client.send(req, HttpResponse.BodyHandlers.ofString())
+        check(res.statusCode() == 200) { "Restarted server failed HTTP check: ${res.statusCode()} ${res.body()}" }
+    } finally {
+        server.stop()
+        check(!server.isRunning)
+    }
+}
+
 private fun testNullBookHandling() {
     val repo =
         MoneydanceAccountRepository(
@@ -41,7 +89,7 @@ private fun testNullBookHandling() {
             moneydanceVersionSupplier = { "2024.4" },
             moneydanceBuildSupplier = { "5253" },
         )
-    val ping = repo.ping("0.2.0")
+    val ping = repo.ping(McpServer.SERVER_VERSION)
     check(ping.status == "pong")
     check(ping.dataFile == "none")
     check(ping.baseCurrency == null)
@@ -426,7 +474,7 @@ private fun testMoneydanceRepositoryWithFakeBook() {
             moneydanceBuildSupplier = { "5253" },
         )
 
-    val ping = repo.ping("0.2.0")
+    val ping = repo.ping(McpServer.SERVER_VERSION)
     check(ping.status == "pong")
     check(ping.moneydanceBuild == "5253")
     check(ping.baseCurrency == usd.idString)
