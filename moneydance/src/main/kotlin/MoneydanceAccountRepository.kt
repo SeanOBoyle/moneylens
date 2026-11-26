@@ -1175,10 +1175,15 @@ private fun Byte.toTransactionStatus(): TransactionStatus? =
 private val ParentTxn.splits: List<SplitTxn>
     get() = (0 until splitCount).map(::getSplit)
 
-private fun Account.descendantsAndSelf(): Sequence<Account> =
-    sequence {
-        yield(this@descendantsAndSelf)
-        for (sub in subAccounts) {
-            yieldAll(sub.descendantsAndSelf())
+private fun Account.descendantsAndSelf(): List<Account> {
+    val result = mutableListOf<Account>()
+
+    fun visit(account: Account) {
+        result.add(account)
+        for (sub in account.subAccounts) {
+            visit(sub)
         }
     }
+    visit(this)
+    return result
+}
