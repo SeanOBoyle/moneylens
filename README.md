@@ -49,6 +49,7 @@ Money Lens runs as a Moneydance extension, exposing your financial data via MCP 
 | `get_investments`          | List securities held in investment accounts with share quantities, prices, and base-currency market values.                     |
 | `get_investment_income`    | Summarize cash/reinvested dividends, misc investment income, fees, and realized short-term/long-term capital gains by period, account, and security. |
 | `get_security_prices`      | Retrieve historical price snapshots for a security by `ticker` or `security_id` within a date range.                            |
+| `update_security_prices`   | Update historical price snapshots for a security from structured price points or Yahoo Finance CSV downloads.                   |
 | `get_security_performance` | Analyze a security's total shares, current value, cost basis, unrealized gain/loss, simple ROI %, and transaction history.      |
 
 ## MCP Resources
@@ -114,6 +115,8 @@ store receipts) and onboarding instructions.
 [Apache 2.0](LICENSE)
 
 Copyright 2026 Lucas Bergman
+
+An employer copyright waiver is on file.
 
 Licensed under the Apache License, Version 2.0 (the "License"); you may not use this
 file except in compliance with the License. You may obtain a copy of the License at

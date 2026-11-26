@@ -2,10 +2,61 @@ package com.moneydance.modules.features.moneylens
 
 import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.fasterxml.jackson.core.JsonGenerator
+import com.fasterxml.jackson.core.JsonParser
+import com.fasterxml.jackson.databind.DeserializationContext
+import com.fasterxml.jackson.databind.JsonDeserializer
+import com.fasterxml.jackson.databind.JsonSerializer
 import com.fasterxml.jackson.databind.PropertyNamingStrategies
+import com.fasterxml.jackson.databind.SerializerProvider
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize
 import com.fasterxml.jackson.databind.annotation.JsonNaming
+import com.fasterxml.jackson.databind.annotation.JsonSerialize
+import com.infinitekind.moneydance.model.InvestTxnType
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
+
+enum class AccountKind {
+    @JsonProperty("bank")
+    BANK,
+
+    @JsonProperty("credit_card")
+    CREDIT_CARD,
+
+    @JsonProperty("investment")
+    INVESTMENT,
+
+    @JsonProperty("security")
+    SECURITY,
+
+    @JsonProperty("asset")
+    ASSET,
+
+    @JsonProperty("liability")
+    LIABILITY,
+
+    @JsonProperty("loan")
+    LOAN,
+
+    @JsonProperty("expense")
+    EXPENSE,
+
+    @JsonProperty("income")
+    INCOME,
+
+    @JsonProperty("root")
+    ROOT,
+}
+
+enum class TransactionStatus {
+    @JsonProperty("cleared")
+    CLEARED,
+
+    @JsonProperty("reconciling")
+    RECONCILING,
+
+    @JsonProperty("unreconciled")
+    UNRECONCILED,
+}
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -13,7 +64,7 @@ data class AccountModel(
     val id: String,
     val name: String,
     val fullName: String,
-    val type: String,
+    val type: AccountKind,
     val currencyCode: String,
     val decimalPlaces: Int,
     val parentId: String?,
@@ -39,35 +90,71 @@ data class AccountModel(
 data class SplitModel(
     val categoryId: String,
     val amount: Long,
-    val memo: String?,
-    val tags: List<String>?,
+    val memo: String? = null,
+    val tags: List<String>? = null,
     val categoryName: String? = null,
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 @JsonInclude(JsonInclude.Include.NON_NULL)
 data class TransactionModel(
-    val date: String,
-    val taxDate: String?,
+    @JsonSerialize(using = LocalDateSerializer::class)
+    @JsonDeserialize(using = LocalDateDeserializer::class)
+    val date: LocalDate,
+    @JsonSerialize(using = LocalDateSerializer::class)
+    @JsonDeserialize(using = LocalDateDeserializer::class)
+    val taxDate: LocalDate? = null,
     val description: String,
     val accountId: String,
     val amount: Long,
-    val status: String?,
-    val memo: String?,
-    val checkNumber: String?,
-    val tags: List<String>?,
-    val attachments: List<String>?,
-    val categoryId: String?,
-    val splits: List<SplitModel>?,
+    val status: TransactionStatus? = null,
+    val memo: String? = null,
+    val checkNumber: String? = null,
+    val tags: List<String>? = null,
+    val attachments: List<String>? = null,
+    val categoryId: String? = null,
+    val splits: List<SplitModel>? = null,
     val shares: Long? = null,
     val price: Double? = null,
-    val investAction: String? = null,
+    val investAction: InvestTxnType? = null,
     @JsonProperty("is_unconfirmed")
     val isUnconfirmed: Boolean? = null,
     val downloaded: Boolean? = null,
     val fiTxnId: String? = null,
     val id: String? = null,
     val accountName: String? = null,
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class SecurityPriceModel(
+    @JsonSerialize(using = LocalDateSerializer::class)
+    @JsonDeserialize(using = LocalDateDeserializer::class)
+    val date: LocalDate,
+    val price: Double? = null,
+    val close: Double? = null,
+    val high: Double? = null,
+    val low: Double? = null,
+    val volume: Long? = null,
+) {
+    val effectivePrice: Double
+        get() = price ?: close ?: throw IllegalArgumentException("Price entry on date '$date' is missing 'price'")
+}
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class UpdateSecurityPricesResult(
+    val ticker: String,
+    val securityId: String,
+    val securityName: String,
+    val updatedCount: Int,
+    @JsonSerialize(using = LocalDateSerializer::class)
+    @JsonDeserialize(using = LocalDateDeserializer::class)
+    val firstDate: LocalDate? = null,
+    @JsonSerialize(using = LocalDateSerializer::class)
+    @JsonDeserialize(using = LocalDateDeserializer::class)
+    val lastDate: LocalDate? = null,
+    val currentPrice: Double? = null,
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
@@ -501,7 +588,7 @@ data class InvestmentIncomeResponseModel(
 )
 
 data class AccountFilter(
-    val types: Set<String>? = null,
+    val types: Set<AccountKind>? = null,
     val name: String? = null,
     val id: String? = null,
     val limit: Int? = null,
@@ -521,8 +608,8 @@ interface AccountRepository {
 
     fun getTransactions(
         accountId: String? = null,
-        afterDateInt: Int,
-        beforeDateInt: Int? = null,
+        afterDate: LocalDate,
+        beforeDate: LocalDate? = null,
         description: String? = null,
         isUnconfirmed: Boolean? = null,
         categoryId: String? = null,
@@ -533,6 +620,11 @@ interface AccountRepository {
     ): List<TransactionModel>
 
     fun createTransactions(transactions: List<TransactionModel>)
+
+    fun updateSecurityPrices(
+        tickerOrId: String,
+        prices: List<SecurityPriceModel>,
+    ): UpdateSecurityPricesResult
 
     fun getNetWorth(
         asOfDateInt: Int? = null,
@@ -617,19 +709,31 @@ interface AccountRepository {
     fun getSecurityMaster(): List<SecurityMasterEntry>
 }
 
-internal fun todayDateInt(): Int =
-    LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE).toInt()
+class LocalDateSerializer : JsonSerializer<LocalDate>() {
+    override fun serialize(
+        value: LocalDate,
+        gen: JsonGenerator,
+        serializers: SerializerProvider,
+    ) {
+        gen.writeString(value.toString())
+    }
+}
 
-internal fun LocalDate.toMoneydanceDateInt(): Int =
-    format(DateTimeFormatter.BASIC_ISO_DATE).toInt()
+class LocalDateDeserializer : JsonDeserializer<LocalDate>() {
+    override fun deserialize(
+        p: JsonParser,
+        ctxt: DeserializationContext,
+    ): LocalDate = LocalDate.parse(p.text)
+}
+
+internal fun todayDateInt(): Int = LocalDate.now().toMoneydanceDateInt()
+
+internal fun LocalDate.toMoneydanceDateInt(): Int = year * 10000 + monthValue * 100 + dayOfMonth
 
 internal fun String.toMoneydanceDateInt(): Int = replace("-", "").toInt()
 
-internal fun Int.toLocalDate(): LocalDate {
-    val s = toString()
-    require(s.length == 8) { "Invalid Moneydance date int: $this" }
-    return LocalDate.of(s.substring(0, 4).toInt(), s.substring(4, 6).toInt(), s.substring(6, 8).toInt())
-}
+internal fun Int.toLocalDate(): LocalDate =
+    if (this <= 0) LocalDate.EPOCH else LocalDate.of(this / 10000, (this / 100) % 100, this % 100)
 
 internal fun Int.toIsoDateString(): String {
     val s = toString()

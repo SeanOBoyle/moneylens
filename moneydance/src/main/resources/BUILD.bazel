@@ -30,6 +30,8 @@ _SCHEMAS = [
     "list-tags-response",
     "ping-request",
     "ping-response",
+    "update-security-prices-request",
+    "update-security-prices-response",
 ]
 
 _PKG = "com/moneydance/modules/features/moneylens/schema"

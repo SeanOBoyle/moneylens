@@ -1,11 +1,46 @@
 package com.moneydance.modules.features.moneylens.tools
 
+import com.fasterxml.jackson.annotation.JsonProperty
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.PropertyNamingStrategies
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize
+import com.fasterxml.jackson.databind.annotation.JsonNaming
 import com.moneydance.modules.features.moneylens.AccountFilter
+import com.moneydance.modules.features.moneylens.AccountKind
 import com.moneydance.modules.features.moneylens.AccountModel
+import com.moneydance.modules.features.moneylens.LocalDateDeserializer
 import com.moneydance.modules.features.moneylens.toMoneydanceDateInt
 import io.modelcontextprotocol.server.McpServerFeatures.SyncToolSpecification
 import io.modelcontextprotocol.spec.McpSchema
+import java.time.LocalDate
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+private data class AccountListRequest(
+    @JsonProperty("type")
+    val type: List<AccountKind>? = null,
+    val name: String? = null,
+    val id: String? = null,
+    val limit: Int? = null,
+    @JsonDeserialize(using = LocalDateDeserializer::class)
+    val asOfDate: LocalDate? = null,
+    val clearedOnly: Boolean = false,
+    val includeInactive: Boolean = true,
+    val includeHidden: Boolean = true,
+    val includeBalances: Boolean = true,
+) {
+    fun toFilter(): AccountFilter =
+        AccountFilter(
+            types = type?.toSet(),
+            name = name,
+            id = id,
+            limit = limit,
+            asOfDateInt = asOfDate?.toMoneydanceDateInt(),
+            clearedOnly = clearedOnly,
+            includeInactive = includeInactive,
+            includeHidden = includeHidden,
+            includeBalances = includeBalances,
+        )
+}
 
 internal fun accountListSpec(
     toolName: String,
@@ -30,25 +65,12 @@ internal fun accountListSpec(
                 .description(description)
                 .build(),
         ).callHandler { _, request ->
-            val args = request.arguments()
-            val asOfDate = args?.get("as_of_date") as? String
-            val filter =
-                AccountFilter(
-                    types =
-                        (args?.get("type") as? List<*>)
-                            ?.filterIsInstance<String>()
-                            ?.toSet(),
-                    name = args?.get("name") as? String,
-                    id = args?.get("id") as? String,
-                    limit = (args?.get("limit") as? Number)?.toInt(),
-                    asOfDateInt = asOfDate?.toMoneydanceDateInt(),
-                    clearedOnly = (args?.get("cleared_only") as? Boolean) ?: false,
-                    includeInactive = (args?.get("include_inactive") as? Boolean) ?: true,
-                    includeHidden = (args?.get("include_hidden") as? Boolean) ?: true,
-                    includeBalances = (args?.get("include_balances") as? Boolean) ?: true,
+            val req =
+                objectMapper.convertValue(
+                    request.arguments() ?: emptyMap<String, Any?>(),
+                    AccountListRequest::class.java,
                 )
-
-            val results = listFn(filter)
+            val results = listFn(req.toFilter())
             McpSchema.CallToolResult
                 .builder()
                 .structuredContent(mapOf(responseKey to results))

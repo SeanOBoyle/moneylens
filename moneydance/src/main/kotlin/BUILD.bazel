@@ -27,6 +27,7 @@ kt_jvm_library(
         "tools/ListTagsTool.kt",
         "tools/PingTool.kt",
         "tools/SchemaLoader.kt",
+        "tools/UpdateSecurityPricesTool.kt",
     ],
     resources = ["//moneydance/src/main/resources"],
     visibility = ["//moneydance:__subpackages__"],

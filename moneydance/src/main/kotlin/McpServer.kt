@@ -2,6 +2,7 @@ package com.moneydance.modules.features.moneylens
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.PropertyNamingStrategies
+import com.fasterxml.jackson.databind.module.SimpleModule
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.moneydance.modules.features.moneylens.resources.MoneydanceResources
 import com.moneydance.modules.features.moneylens.tools.CreateTransactionsTool
@@ -20,6 +21,7 @@ import com.moneydance.modules.features.moneylens.tools.ListAccountsTool
 import com.moneydance.modules.features.moneylens.tools.ListCategoriesTool
 import com.moneydance.modules.features.moneylens.tools.ListTagsTool
 import com.moneydance.modules.features.moneylens.tools.PingTool
+import com.moneydance.modules.features.moneylens.tools.UpdateSecurityPricesTool
 import io.modelcontextprotocol.json.jackson2.JacksonMcpJsonMapper
 import io.modelcontextprotocol.json.schema.jackson2.DefaultJsonSchemaValidator
 import io.modelcontextprotocol.server.McpSyncServer
@@ -34,6 +36,7 @@ import org.eclipse.jetty.ee10.servlet.ServletHolder
 import org.eclipse.jetty.server.Server
 import org.eclipse.jetty.server.ServerConnector
 import java.io.PrintWriter
+import java.time.LocalDate
 import kotlin.time.Duration.Companion.seconds
 import io.modelcontextprotocol.server.McpServer as McpServerFactory
 
@@ -56,9 +59,16 @@ class McpServer(
         synchronized(lifecycleLock) {
             if (isRunning) return
 
+            val dateModule =
+                SimpleModule().apply {
+                    addSerializer(LocalDate::class.java, LocalDateSerializer())
+                    addDeserializer(LocalDate::class.java, LocalDateDeserializer())
+                }
+
             val jsonObjectMapper =
                 ObjectMapper()
                     .registerKotlinModule()
+                    .registerModule(dateModule)
                     .setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
 
             val transportProvider =
@@ -79,6 +89,7 @@ class McpServer(
             val getInvestmentsTool = GetInvestmentsTool(accountRepository, jsonObjectMapper).spec
             val getInvestmentIncomeTool = GetInvestmentIncomeTool(accountRepository, jsonObjectMapper).spec
             val getSecurityPricesTool = GetSecurityPricesTool(accountRepository, jsonObjectMapper).spec
+            val updateSecurityPricesTool = UpdateSecurityPricesTool(accountRepository, jsonObjectMapper).spec
             val getSecurityPerformanceTool = GetSecurityPerformanceTool(accountRepository, jsonObjectMapper).spec
             val listTagsTool = ListTagsTool(accountRepository, jsonObjectMapper).spec
             val getSpendingTrendsTool = GetSpendingTrendsTool(accountRepository, jsonObjectMapper).spec
@@ -116,6 +127,7 @@ class McpServer(
                             getInvestmentsTool,
                             getInvestmentIncomeTool,
                             getSecurityPricesTool,
+                            updateSecurityPricesTool,
                             getSecurityPerformanceTool,
                         ).resources(resources)
                         .build()

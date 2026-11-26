@@ -1,12 +1,30 @@
 package com.moneydance.modules.features.moneylens.tools
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.PropertyNamingStrategies
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize
+import com.fasterxml.jackson.databind.annotation.JsonNaming
 import com.moneydance.modules.features.moneylens.AccountRepository
-import com.moneydance.modules.features.moneylens.toMoneydanceDateInt
+import com.moneydance.modules.features.moneylens.LocalDateDeserializer
 import io.modelcontextprotocol.server.McpServerFeatures.SyncToolSpecification
 import io.modelcontextprotocol.spec.McpSchema
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+private data class GetTransactionsRequest(
+    val accountId: String? = null,
+    val includeSubaccounts: Boolean = false,
+    val categoryId: String? = null,
+    @JsonDeserialize(using = LocalDateDeserializer::class)
+    val minDate: LocalDate? = null,
+    @JsonDeserialize(using = LocalDateDeserializer::class)
+    val maxDate: LocalDate? = null,
+    val description: String? = null,
+    val isUnconfirmed: Boolean? = null,
+    val includeTags: List<String>? = null,
+    val excludeTags: List<String>? = null,
+    val limit: Int? = null,
+)
 
 class GetTransactionsTool(
     private val accountRepository: AccountRepository,
@@ -29,47 +47,39 @@ class GetTransactionsTool(
                             "optional date range, category, description, sub-account, tag, and confirmation filtering.",
                     ).build(),
             ).callHandler { _, request ->
-                val args = request.arguments() ?: emptyMap()
-                val accountId = (args["account_id"] as? String)?.ifBlank { null }
-                val includeSubaccounts = (args["include_subaccounts"] as? Boolean) ?: false
-                val categoryId = (args["category_id"] as? String)?.ifBlank { null }
-                val minDate = args["min_date"] as? String
-                val maxDate = args["max_date"] as? String
-                val description = args["description"] as? String
-                val isUnconfirmed = args["is_unconfirmed"] as? Boolean
+                val req =
+                    objectMapper.convertValue(
+                        request.arguments() ?: emptyMap<String, Any?>(),
+                        GetTransactionsRequest::class.java,
+                    )
+                val accountId = req.accountId?.ifBlank { null }
+                val categoryId = req.categoryId?.ifBlank { null }
                 val includeTags =
-                    (args["include_tags"] as? List<*>)
-                        ?.mapNotNull { (it as? String)?.trim()?.ifEmpty { null } }
+                    req.includeTags
+                        ?.mapNotNull { it.trim().ifEmpty { null } }
                         ?.toSet()
                         ?.ifEmpty { null }
                 val excludeTags =
-                    (args["exclude_tags"] as? List<*>)
-                        ?.mapNotNull { (it as? String)?.trim()?.ifEmpty { null } }
+                    req.excludeTags
+                        ?.mapNotNull { it.trim().ifEmpty { null } }
                         ?.toSet()
                         ?.ifEmpty { null }
-                val limit = (args["limit"] as? Number)?.toInt()
 
-                val afterDateInt =
-                    minDate?.toMoneydanceDateInt()
-                        ?: LocalDate
-                            .now()
-                            .minusDays(30)
-                            .format(DateTimeFormatter.ofPattern("yyyyMMdd"))
-                            .toInt()
-                val beforeDateInt = maxDate?.toMoneydanceDateInt()
+                val afterDate = req.minDate ?: LocalDate.now().minusDays(30)
+                val beforeDate = req.maxDate
 
                 val transactions =
                     accountRepository.getTransactions(
                         accountId = accountId,
-                        afterDateInt = afterDateInt,
-                        beforeDateInt = beforeDateInt,
-                        description = description,
-                        isUnconfirmed = isUnconfirmed,
+                        afterDate = afterDate,
+                        beforeDate = beforeDate,
+                        description = req.description,
+                        isUnconfirmed = req.isUnconfirmed,
                         categoryId = categoryId,
-                        includeSubaccounts = includeSubaccounts,
+                        includeSubaccounts = req.includeSubaccounts,
                         includeTags = includeTags,
                         excludeTags = excludeTags,
-                        limit = limit,
+                        limit = req.limit,
                     )
 
                 McpSchema.CallToolResult

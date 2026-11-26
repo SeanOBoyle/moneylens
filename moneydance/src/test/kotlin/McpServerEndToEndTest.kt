@@ -15,6 +15,7 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.time.LocalDate
 
 fun main() {
     testEndToEndMcpServer()
@@ -96,7 +97,7 @@ private fun testNullBookHandling() {
     check(repo.listAccounts().isEmpty())
     check(repo.listCategories().isEmpty())
     check(repo.listTags().tags.isEmpty())
-    check(repo.getTransactions(accountId = null, afterDateInt = 20260101).isEmpty())
+    check(repo.getTransactions(accountId = null, afterDate = LocalDate.of(2026, 1, 1)).isEmpty())
     check(repo.getAccountHierarchy() == null)
     check(repo.getCategoryHierarchy().isEmpty())
     check(repo.getSecurityMaster().isEmpty())
@@ -182,7 +183,7 @@ private fun testEndToEndMcpServer() {
         check(initRes["result"]["serverInfo"]["version"].asText() == McpServer.SERVER_VERSION)
         sendRpc("notifications/initialized", isNotification = true)
 
-        // 2. Verify all 16 tools are listed
+        // 2. Verify all 17 tools are listed
         val toolsRes = sendRpc("tools/list")!!
         val toolNames = toolsRes["result"]["tools"].map { it["name"].asText() }.toSet()
         val expectedTools =
@@ -202,6 +203,7 @@ private fun testEndToEndMcpServer() {
                 "get_investments",
                 "get_investment_income",
                 "get_security_prices",
+                "update_security_prices",
                 "get_security_performance",
             )
         check(toolNames == expectedTools) {
@@ -374,6 +376,20 @@ private fun testEndToEndMcpServer() {
         check(prices["structuredContent"]["prices"].size() == 2)
         check(prices["structuredContent"]["prices"][0]["price"].asDouble() == 300.0)
 
+        val updatePrices =
+            callTool(
+                "update_security_prices",
+                mapOf(
+                    "ticker" to "VTI",
+                    "prices" to
+                        listOf(
+                            mapOf("date" to "2026-11-24", "price" to 305.50, "volume" to 120000),
+                        ),
+                ),
+            )
+        check(updatePrices["structuredContent"]["updated_count"].asInt() == 1)
+        check(updatePrices["structuredContent"]["current_price"].asDouble() == 305.50)
+
         // Error case: unknown security
         callTool(
             "get_security_prices",
@@ -486,7 +502,12 @@ private fun testMoneydanceRepositoryWithFakeBook() {
     check(checkingModel.balance == 957.50) { "Expected checking balance 957.50, got ${checkingModel.balance}" }
     check(checkingModel.balanceBase == 957.50)
 
-    val allTxns = repo.getTransactions(accountId = null, afterDateInt = 20261101, beforeDateInt = 20261130)
+    val allTxns =
+        repo.getTransactions(
+            accountId = null,
+            afterDate = LocalDate.of(2026, 11, 1),
+            beforeDate = LocalDate.of(2026, 11, 30),
+        )
     check(allTxns.size == 1) { "Expected 1 cross-account transaction, got ${allTxns.size}" }
     check(allTxns[0].description == "Organic Market")
     check(allTxns[0].accountName?.contains("Checking") == true) {
@@ -499,8 +520,8 @@ private fun testMoneydanceRepositoryWithFakeBook() {
     val byCategory =
         repo.getTransactions(
             accountId = null,
-            afterDateInt = 20261101,
-            beforeDateInt = 20261130,
+            afterDate = LocalDate.of(2026, 11, 1),
+            beforeDate = LocalDate.of(2026, 11, 30),
             categoryId = groceries.uuid,
         )
     check(byCategory.size == 1)
@@ -538,6 +559,14 @@ private fun testMoneydanceRepositoryWithFakeBook() {
     val prices = repo.getSecurityPrices(ticker = "VTI", startDateInt = 20261101, endDateInt = 20261130)
     check(prices.prices.size == 1) { "Expected 1 price snapshot, got ${prices.prices}" }
     check(Math.abs(prices.prices[0].price - 300.0) < 0.01) { "Expected price ~300.0, got ${prices.prices[0].price}" }
+
+    val updatedPrices =
+        repo.updateSecurityPrices(
+            tickerOrId = "VTI",
+            prices = listOf(SecurityPriceModel(date = LocalDate.of(2026, 11, 24), price = 305.0, volume = 50000L)),
+        )
+    check(updatedPrices.updatedCount == 1)
+    check(updatedPrices.currentPrice != null && Math.abs(updatedPrices.currentPrice!! - 305.0) < 0.01)
 
     // --- Retirement & Spending Analytics Runtime Tests ---
     // Hierarchical categories: Food -> Food:Groceries (reuse existing), Food:Dining; plus Salary (income) and Dividends (income)
@@ -655,8 +684,8 @@ private fun testMoneydanceRepositoryWithFakeBook() {
     val onlyOneTime =
         repo.getTransactions(
             accountId = null,
-            afterDateInt = 20250101,
-            beforeDateInt = 20261231,
+            afterDate = LocalDate.of(2025, 1, 1),
+            beforeDate = LocalDate.of(2026, 12, 31),
             includeTags = setOf("ONE-TIME"),
         )
     check(onlyOneTime.size == 1 && onlyOneTime[0].description == "2026 Vacation Dinner") {
@@ -665,8 +694,8 @@ private fun testMoneydanceRepositoryWithFakeBook() {
     val withoutOneTime =
         repo.getTransactions(
             accountId = null,
-            afterDateInt = 20260601,
-            beforeDateInt = 20260630,
+            afterDate = LocalDate.of(2026, 6, 1),
+            beforeDate = LocalDate.of(2026, 6, 30),
             excludeTags = setOf("one-time"),
         )
     check(withoutOneTime.none { it.description == "2026 Vacation Dinner" })
@@ -901,7 +930,7 @@ private class FakeAccountRepository : AccountRepository {
                 id = "acct-1",
                 name = "Checking",
                 fullName = "Checking",
-                type = "bank",
+                type = AccountKind.BANK,
                 currencyCode = "USD",
                 decimalPlaces = 2,
                 parentId = null,
@@ -924,7 +953,7 @@ private class FakeAccountRepository : AccountRepository {
                 id = "cat-1",
                 name = "Groceries",
                 fullName = "Groceries",
-                type = "expense",
+                type = AccountKind.EXPENSE,
                 currencyCode = "USD",
                 decimalPlaces = 2,
                 parentId = null,
@@ -934,8 +963,8 @@ private class FakeAccountRepository : AccountRepository {
 
     override fun getTransactions(
         accountId: String?,
-        afterDateInt: Int,
-        beforeDateInt: Int?,
+        afterDate: LocalDate,
+        beforeDate: LocalDate?,
         description: String?,
         isUnconfirmed: Boolean?,
         categoryId: String?,
@@ -952,13 +981,13 @@ private class FakeAccountRepository : AccountRepository {
         return listOf(
             TransactionModel(
                 id = "txn-1",
-                date = "2026-11-21",
+                date = LocalDate.of(2026, 11, 21),
                 taxDate = null,
                 description = "Rainbow Grocery",
                 accountId = "acct-1",
                 accountName = "Checking",
                 amount = -4250L,
-                status = "cleared",
+                status = TransactionStatus.CLEARED,
                 memo = null,
                 checkNumber = null,
                 tags = listOf("food"),
@@ -974,6 +1003,20 @@ private class FakeAccountRepository : AccountRepository {
     override fun createTransactions(transactions: List<TransactionModel>) {
         createdTransactions.addAll(transactions)
     }
+
+    override fun updateSecurityPrices(
+        tickerOrId: String,
+        prices: List<SecurityPriceModel>,
+    ): UpdateSecurityPricesResult =
+        UpdateSecurityPricesResult(
+            ticker = tickerOrId,
+            securityId = "VTI-ID",
+            securityName = "Vanguard Total Stock Market ETF",
+            updatedCount = prices.size,
+            firstDate = prices.minOfOrNull { it.date },
+            lastDate = prices.maxOfOrNull { it.date },
+            currentPrice = prices.maxByOrNull { it.date }?.effectivePrice,
+        )
 
     override fun getNetWorth(
         asOfDateInt: Int?,
